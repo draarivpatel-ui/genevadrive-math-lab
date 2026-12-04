@@ -40,6 +40,43 @@ test('offline studio uses no CDN, remote script, stylesheet, image, or network r
   assert.equal(pkg.devDependencies, undefined);
 });
 
+test('GitHub Pages entrypoint uses local assets, exact social metadata, and a valid RGB PNG card', () => {
+  const html = read('index.html');
+  for (const src of [
+    'src/config.js',
+    'src/mesh.js',
+    'src/kinematics.js',
+    'src/geometry.js',
+    'src/stl.js',
+    'src/svg.js',
+    'web/app.js'
+  ]) {
+    assert.match(html, new RegExp('src="' + src.replaceAll('.', '\\.') + '"'));
+    assert.ok(fs.existsSync(path.join(root, src)), src);
+  }
+  assert.match(html, /<link rel="stylesheet" href="web\/styles\.css">/);
+  assert.doesNotMatch(html, /<base\b/);
+  assert.doesNotMatch(html, /src="\.\.\//);
+  const baseUrl = 'https' + '://aariv.xyz/genevadrive-math-lab/';
+  const imageUrl = baseUrl + 'docs/og-preview.png';
+  for (const tag of [
+    '<meta property="og:title" content="GenevaDriveLab - Parametric Intermittent-Motion Kit">',
+    '<meta property="og:description" content="Zero-dependency parametric Geneva intermittent-motion studio with exact Maltese-cross kinematics, printable geometry, and deterministic STL and SVG exports.">',
+    '<meta property="og:url" content="' + baseUrl + '">',
+    '<meta property="og:image" content="' + imageUrl + '">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:image" content="' + imageUrl + '">'
+  ]) {
+    assert.ok(html.includes(tag), tag);
+  }
+  const png = fs.readFileSync(path.join(root, 'docs', 'og-preview.png'));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  assert.equal(png[24], 8);
+  assert.equal(png[25], 2);
+});
+
 test('documentation is CAD-render-only honest and contains no local paths or fabricated print claims', () => {
   const docs = read('README.md') + '\n' + read('INSTRUCTABLES_GUIDE.md');
   assert.match(docs, /CAD-render-only/i);
