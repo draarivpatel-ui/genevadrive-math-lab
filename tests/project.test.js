@@ -50,6 +50,14 @@ test('documentation is CAD-render-only honest and contains no local paths or fab
   assert.equal(/@[A-Za-z0-9_]+/.test(docs.replace(/node:assert\/strict/g, '')), false, 'possible social handle/PII found');
 });
 
+test('mobile controls keep WCAG AA text contrast and explicit keyboard focus styling', () => {
+  const css = read('web/styles.css');
+  assert.match(css, /background: #087386;/);
+  assert.match(css, /button:hover { background: #076a7a; }/);
+  assert.match(css, /button:focus-visible, select:focus-visible, input:focus-visible/);
+  assert.match(css, /outline: 3px solid #b45309;/);
+});
+
 test('OpenSCAD source encodes exact Geneva relation and print constraints', () => {
   const scad = read('scad/genevadrive_lab.scad');
   assert.match(scad, /drive_radius\s*=\s*center_distance\s*\*\s*sin\(180\s*\/\s*n\)/);
