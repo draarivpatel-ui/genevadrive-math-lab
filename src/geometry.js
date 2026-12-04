@@ -12,6 +12,21 @@
     return v - Math.PI;
   }
 
+  function insideHornSweep(g, rho, theta) {
+    // Exact continuous sweep of a circular outer-horn envelope whose center
+    // traverses the driven-axle arc phi in [-alpha0, alpha0] in the rotating
+    // drive frame. The nearest arc center is the angular clamp of theta.
+    const wrapped = wrapAngle(theta);
+    const phi = Math.max(-g.alpha0, Math.min(g.alpha0, wrapped));
+    const x = rho * Math.cos(theta);
+    const y = rho * Math.sin(theta);
+    const cx = g.centerDistance * Math.cos(phi);
+    const cy = g.centerDistance * Math.sin(phi);
+    const dx = x - cx;
+    const dy = y - cy;
+    return dx * dx + dy * dy <= g.moonNotchRadius * g.moonNotchRadius;
+  }
+
   function deriveGeometry(input) {
     const cfg = configModule.normalizeConfig(input);
     const n = cfg.n;
@@ -25,19 +40,30 @@
     const qmax = Math.sqrt(C * C - driveRadius * driveRadius);
     const slotInner = qmin - pinRadius - cfg.slotEndClearance - slotHalfWidth;
     const slotEndCenter = slotInner + slotHalfWidth;
-    const outerRadius = qmax + pinRadius + cfg.minWall + cfg.outerMargin;
+    const nominalWheelRadius = Math.sqrt(qmax * qmax + slotHalfWidth * slotHalfWidth);
+    const outerRadius = nominalWheelRadius + cfg.outerMargin;
     const driveDiscRadius = driveRadius + pinRadius + cfg.minWall + cfg.outerMargin;
-    const lockOuterRadius = driveDiscRadius - 2.0;
+    const lockOuterRadius = driveRadius - pinRadius - cfg.lockingClearance;
     const lockInnerRadius = Math.max(boreRadius + cfg.minWall, lockOuterRadius - 5.2);
     const scallopRadius = lockOuterRadius + cfg.lockingClearance;
-    const scallopDepth = Math.min(3.0, Math.max(2.2, outerRadius * 0.05));
-    const scallopCenterRadius = outerRadius - scallopDepth + scallopRadius;
+    const scallopCenterRadius = C;
+    const scallopDepth = outerRadius - (scallopCenterRadius - scallopRadius);
+    const moonNotchRadius = outerRadius + cfg.lockingClearance;
     const alpha0 = Math.PI / 2 - Math.PI / n;
-    const lockGapHalfAngle = alpha0 + 8 * Math.PI / 180;
+    const sweepProbe = { centerDistance: C, moonNotchRadius, alpha0 };
+    let largestSweptAngle = 0;
+    for (let i = 0; i <= 720; i += 1) {
+      const theta = Math.PI * i / 720;
+      if (insideHornSweep(sweepProbe, lockOuterRadius, theta, 72)) largestSweptAngle = theta;
+    }
+    const lockGapHalfAngle = largestSweptAngle + Math.PI / 720;
     const baseWidth = C + outerRadius + driveDiscRadius + 14;
     const baseDepth = 2 * Math.max(outerRadius, driveDiscRadius) + 14;
     const wallAtHub = slotInner - boreRadius;
-    const radialOuterWall = outerRadius - (qmax + pinRadius);
+    const lockingRootRadius = scallopCenterRadius - scallopRadius;
+    const lockingRootWall = lockingRootRadius - boreRadius;
+    const structuralWall = Math.min(wallAtHub, lockingRootWall);
+    const radialOuterWall = outerRadius - nominalWheelRadius;
     const derived = Object.freeze({
       n,
       centerDistance: C,
@@ -50,6 +76,7 @@
       qmax,
       slotInner,
       slotEndCenter,
+      nominalWheelRadius,
       outerRadius,
       driveDiscRadius,
       lockOuterRadius,
@@ -57,11 +84,15 @@
       scallopRadius,
       scallopDepth,
       scallopCenterRadius,
+      moonNotchRadius,
       alpha0,
       lockGapHalfAngle,
       baseWidth,
       baseDepth,
       wallAtHub,
+      lockingRootRadius,
+      lockingRootWall,
+      structuralWall,
       radialOuterWall,
       dwellRatio: (n + 2) / (2 * n),
       cfg
@@ -70,8 +101,9 @@
     const errors = [];
     if (cfg.pinClearance < 0.35) errors.push('pin-to-slot clearance below 0.35 mm');
     if (cfg.lockingClearance < 0.35) errors.push('locking-arc clearance below 0.35 mm');
-    if (!(wallAtHub >= cfg.minWall)) errors.push('hub wall ' + wallAtHub.toFixed(3) + ' mm below ' + cfg.minWall + ' mm');
-    if (!(radialOuterWall >= cfg.minWall)) errors.push('outer wall ' + radialOuterWall.toFixed(3) + ' mm below minimum');
+    if (!(structuralWall + 1e-9 >= cfg.minWall)) errors.push('structural wall ' + structuralWall.toFixed(3) + ' mm below ' + cfg.minWall + ' mm');
+    if (!(lockOuterRadius > boreRadius + cfg.minWall)) errors.push('locking disc radius leaves insufficient hub material');
+    if (!(scallopDepth > cfg.minWall)) errors.push('locking scallop depth is insufficient for positive engagement');
     if (!(baseWidth <= 180 && baseDepth <= 180)) errors.push('base ' + baseWidth.toFixed(2) + 'x' + baseDepth.toFixed(2) + ' mm exceeds 180x180 mm bed');
     if (!(qmin > 0)) errors.push('pin closest approach must be positive');
     if (errors.length) throw new Error('Invalid Geneva geometry: ' + errors.join('; '));
@@ -108,6 +140,52 @@
       }
     }
     if (cellCount === 0) throw new Error('polar solid inclusion mask is empty');
+
+    // Keep only the largest four-connected component. Deep Geneva locking
+    // scallops can trim mathematically detached micron-scale horn slivers;
+    // those slivers are not printable as part of the wheel and must not be
+    // exported as loose islands inside the STL.
+    const component = new Array(angularSteps);
+    for (let i = 0; i < angularSteps; i += 1) component[i] = new Int32Array(radialSteps).fill(-1);
+    const sizes = [];
+    for (let i = 0; i < angularSteps; i += 1) {
+      for (let j = 0; j < radialSteps; j += 1) {
+        if (!mask[i][j] || component[i][j] !== -1) continue;
+        const id = sizes.length;
+        let size = 0;
+        const stack = [[i, j]];
+        component[i][j] = id;
+        while (stack.length) {
+          const cell = stack.pop();
+          const ci = cell[0];
+          const cj = cell[1];
+          size += 1;
+          const neighbors = [
+            [(ci + 1) % angularSteps, cj],
+            [(ci + angularSteps - 1) % angularSteps, cj],
+            [ci, cj - 1],
+            [ci, cj + 1]
+          ];
+          for (const nb of neighbors) {
+            const ni = nb[0];
+            const nj = nb[1];
+            if (nj < 0 || nj >= radialSteps || !mask[ni][nj] || component[ni][nj] !== -1) continue;
+            component[ni][nj] = id;
+            stack.push([ni, nj]);
+          }
+        }
+        sizes.push(size);
+      }
+    }
+    let largest = 0;
+    for (let i = 1; i < sizes.length; i += 1) if (sizes[i] > sizes[largest]) largest = i;
+    cellCount = 0;
+    for (let i = 0; i < angularSteps; i += 1) {
+      for (let j = 0; j < radialSteps; j += 1) {
+        if (mask[i][j] && component[i][j] !== largest) mask[i][j] = 0;
+        if (mask[i][j]) cellCount += 1;
+      }
+    }
 
     const builder = new meshTools.MeshBuilder();
     function vertex(angleIndex, radiusIndex, z) {
@@ -301,7 +379,7 @@
       thickness: featureHeight,
       include: function (rho, theta) {
         if (rho < g.lockInnerRadius || rho > g.lockOuterRadius) return false;
-        return Math.abs(wrapAngle(theta)) > g.lockGapHalfAngle;
+        return !insideHornSweep(g, rho, theta, 80);
       }
     }), 0, 0, featureZ);
 
@@ -369,6 +447,7 @@
     buildBox,
     insideSlot,
     insideScallop,
+    insideHornSweep,
     buildDrivenWheelMesh,
     buildDriveWheelMesh,
     buildBaseMesh,

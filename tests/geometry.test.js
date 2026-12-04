@@ -14,12 +14,19 @@ for (const n of [4, 6, 8]) {
     assert.ok(g.cfg.lockingClearance >= 0.35);
     assert.ok(Math.abs(g.slotWidth - (g.cfg.pinDiameter + 2 * g.cfg.pinClearance)) < 1e-12);
     assert.ok(g.wallAtHub >= 2.4, 'wall at hub: ' + g.wallAtHub);
-    assert.ok(g.radialOuterWall >= 2.4, 'outer wall: ' + g.radialOuterWall);
+    assert.ok(g.lockingRootWall >= 2.4, 'locking-root wall: ' + g.lockingRootWall);
+    assert.ok(g.structuralWall >= 2.4, 'minimum structural wall: ' + g.structuralWall);
     assert.ok(g.baseWidth <= 180);
     assert.ok(g.baseDepth <= 180);
     assert.ok(g.qmin > 0);
     assert.ok(g.slotEndCenter < g.qmin, 'slot end must remain inside the pin closest approach');
     assert.ok(g.scallopRadius - g.lockOuterRadius >= 0.35);
+    assert.ok(Math.abs(g.qmax - 48 * Math.cos(Math.PI / n)) < 1e-12);
+    assert.ok(Math.abs(g.nominalWheelRadius - Math.sqrt(g.qmax * g.qmax + g.slotHalfWidth * g.slotHalfWidth)) < 1e-12);
+    assert.ok(Math.abs(g.lockOuterRadius + g.pinRadius + g.cfg.lockingClearance - g.driveRadius) < 1e-12);
+    assert.equal(g.scallopCenterRadius, g.centerDistance);
+    assert.ok(Math.abs(g.scallopRadius - (g.lockOuterRadius + g.cfg.lockingClearance)) < 1e-12);
+    assert.ok(Math.abs(g.moonNotchRadius - (g.outerRadius + g.cfg.lockingClearance)) < 1e-12);
     assert.equal(g.dwellRatio, (n + 2) / (2 * n));
   });
 }

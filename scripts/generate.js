@@ -22,7 +22,7 @@ for (const [name, mesh] of Object.entries(meshes)) {
   const validation = meshTools.validateMesh(mesh);
   if (!validation.pass) throw new Error(name + ' mesh validation failed: ' + validation.errors.join('; '));
   const buffer = stl.encodeBinarySTL(mesh, 'genevadrive-' + name + '-n' + options.n);
-  const file = path.join(outDir, 'geneva-' + name + '-n' + options.n + '.stl');
+  const file = path.join(outDir, 'geneva-' + name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase() + '-n' + options.n + '.stl');
   fs.writeFileSync(file, Buffer.from(buffer));
   console.log(file + '  triangles=' + mesh.triangleCount + ' bytes=' + buffer.byteLength);
 }

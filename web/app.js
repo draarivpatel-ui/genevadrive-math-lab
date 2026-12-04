@@ -23,8 +23,8 @@
 
   function meshInput() {
     const input = currentInput();
-    input.angularResolution = 540;
-    input.radialResolution = 72;
+    input.angularResolution = 720;
+    input.radialResolution = 96;
     return input;
   }
 

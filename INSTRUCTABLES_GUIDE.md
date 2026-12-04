@@ -73,6 +73,26 @@ beta(alpha) = atan2(Rdrive sin(alpha), C - Rdrive cos(alpha))
 
 At `alpha = ±alpha0`, the angular velocity ratio is zero in the ideal model. This is the tangent-entry condition tested by the project.
 
+The same triangle gives the pin's radial distance from the driven center at entry:
+
+```text
+b = C cos(pi/n)
+```
+
+If the slot width is `w`, the nominal outside radius that just reaches the entry-side slot corners is:
+
+```text
+Rwheel = sqrt(b^2 + (w/2)^2)
+```
+
+The locking system is also circular rather than decorative. The locking-disc radius is limited by the pin root:
+
+```text
+Rlock = Rdrive - pinRadius - lockingClearance
+```
+
+Each concave seat in the driven wheel has radius `Rlock + lockingClearance` and is centered where the drive axle sits when that seat faces it—distance `C` from the driven axle along the bisector between two slots. The matching moon-shaped clearance in the locking disc is the rotating-frame sweep of the driven-wheel horns. The generator conservatively sweeps a radius `Rwheel + lockingClearance` horn envelope through the engagement interval and subtracts it from the locking annulus.
+
 ## Step 2 — Understand dwell as a fraction of one turn
 
 The crank angle occupied by motion is:

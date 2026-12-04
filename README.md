@@ -22,6 +22,7 @@ The project is **CAD-render-only** at this stage. The mechanism **has not been p
   over the engagement interval `|α| ≤ π/2 − π/n`.
 - Closed-form angular velocity, acceleration, and smooth jerk ratios for constant input speed.
 - Exact dwell ratio `(n + 2)/(2n)`.
+- Geometry derived from the same right triangle: wheel entry radius `b = C cos(π/n)`, nominal wheel radius `sqrt(b² + (slotWidth/2)²)`, locking-disc radius `Rdrive − pinRadius − lockingClearance`, and wheel locking-seat radius `lockingDiscRadius + lockingClearance` centered at distance `C` on each locked bisector.
 - Parametric driven wheel with radial rounded-end slots, concave locking scallops, center bore, minimum wall enforcement, and printable bed-size enforcement.
 - Parametric drive wheel with drive pin, raised locking crescent, crank shaft, crank arm, and hand knob geometry.
 - Dual-axle tabletop base plate.
@@ -72,7 +73,7 @@ For the default printable parameterization, the derived model checks:
 
 - pin-to-slot clearance at least **0.35 mm per side**;
 - locking-arc clearance at least **0.35 mm**;
-- structural wall at the hub and rim at least **2.4 mm**;
+- structural wall at the hub and locking-scallop roots at least **2.4 mm** (the kinematic horn tips themselves taper naturally);
 - positive mesh volume;
 - no boundary or non-manifold mesh edges;
 - base envelope no larger than **180 × 180 mm**;

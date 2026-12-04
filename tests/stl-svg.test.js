@@ -33,6 +33,7 @@ test('driven wheel mesh remains watertight for every supported slot count', () =
     const mesh = geometry.buildDrivenWheelMesh({ n, centerDistance: 48, ...low });
     const validation = meshTools.validateMesh(mesh);
     assert.equal(validation.pass, true, 'n=' + n + ': ' + validation.errors.join('; '));
+    assert.equal(validation.stats.connectedComponents, 1, 'driven wheel must be one connected printable body');
     assert.ok(validation.stats.volume > 0);
   }
 });

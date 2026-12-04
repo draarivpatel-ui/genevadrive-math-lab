@@ -16,10 +16,10 @@
     wheelThickness: 6,
     drivePlateThickness: 3,
     baseThickness: 5,
-    angularResolution: 540,
-    radialResolution: 72,
+    angularResolution: 720,
+    radialResolution: 96,
     slotEndClearance: 0.5,
-    outerMargin: 0.5
+    outerMargin: 0
   });
 
   function numberOrDefault(value, fallback) {

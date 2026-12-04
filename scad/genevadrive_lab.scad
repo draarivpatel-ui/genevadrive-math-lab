@@ -14,7 +14,7 @@ min_wall = 2.40;
 axle_diameter = 4.0;
 axle_clearance = 0.40;      // diametral clearance
 slot_end_clearance = 0.50;
-outer_margin = 0.50;
+outer_margin = 0.0;
 
 /* [Heights] */
 wheel_thickness = 6;
@@ -34,25 +34,24 @@ qmin = center_distance - drive_radius;
 qmax = sqrt(center_distance * center_distance - drive_radius * drive_radius);
 slot_inner = qmin - pin_radius - slot_end_clearance - slot_half_width;
 slot_end_center = slot_inner + slot_half_width;
-outer_radius = qmax + pin_radius + min_wall + outer_margin;
+nominal_wheel_radius = sqrt(qmax * qmax + slot_half_width * slot_half_width);
+outer_radius = nominal_wheel_radius + outer_margin;
 drive_disc_radius = drive_radius + pin_radius + min_wall + outer_margin;
-lock_outer_radius = drive_disc_radius - 2.0;
+lock_outer_radius = drive_radius - pin_radius - locking_clearance;
 lock_inner_radius = max(bore_radius + min_wall, lock_outer_radius - 5.2);
 scallop_radius = lock_outer_radius + locking_clearance;
-scallop_depth = min(3.0, max(2.2, outer_radius * 0.05));
-scallop_center_radius = outer_radius - scallop_depth + scallop_radius;
+scallop_center_radius = center_distance;
+scallop_depth = outer_radius - (scallop_center_radius - scallop_radius);
+moon_notch_radius = outer_radius + locking_clearance;
 alpha0 = 90 - 180 / n;
-lock_gap_half_angle = alpha0 + 8;
 base_width = center_distance + outer_radius + drive_disc_radius + 14;
 base_depth = 2 * max(outer_radius, drive_disc_radius) + 14;
+locking_root_radius = scallop_center_radius - scallop_radius;
+locking_root_wall = locking_root_radius - bore_radius;
+structural_wall = min(slot_inner - bore_radius, locking_root_wall);
 
 echo("Exact Geneva relation: C = Rdrive/sin(pi/n)", center_distance=center_distance, drive_radius=drive_radius);
-echo("Constraint report", slot_width=slot_width, hub_wall=slot_inner-bore_radius, outer_wall=outer_radius-(qmax+pin_radius), base_width=base_width, base_depth=base_depth);
-
-module pie_slice(angle, radius, height) {
-  pts = concat([[0, 0]], [for (i = [0:32]) [radius * cos(-angle / 2 + angle * i / 32), radius * sin(-angle / 2 + angle * i / 32)]]);
-  linear_extrude(height=height) polygon(points=pts);
-}
+echo("Constraint report", slot_width=slot_width, structural_wall=structural_wall, locking_clearance=locking_clearance, scallop_depth=scallop_depth, base_width=base_width, base_depth=base_depth);
 
 module annulus_prism(r_outer, r_inner, height) {
   difference() {
@@ -64,14 +63,14 @@ module annulus_prism(r_outer, r_inner, height) {
 module rounded_slot_cutter() {
   // Hull of two vertical cylinders: a capsule-ended radial slot open at the rim.
   hull() {
-    translate([slot_end_center, 0, -eps]) cylinder(r=slot_half_width, h=wheel_thickness + 2 * eps, center=false);
-    translate([outer_radius + slot_half_width + 1, 0, -eps]) cylinder(r=slot_half_width, h=wheel_thickness + 2 * eps, center=false);
+    translate([slot_end_center, 0, -wheel_thickness / 2 - eps]) cylinder(r=slot_half_width, h=wheel_thickness + 2 * eps, center=false);
+    translate([outer_radius + slot_half_width + 1, 0, -wheel_thickness / 2 - eps]) cylinder(r=slot_half_width, h=wheel_thickness + 2 * eps, center=false);
   }
 }
 
 module scallop_cutter(index) {
   rotate([0, 0, (index + 0.5) * 360 / n])
-    translate([scallop_center_radius, 0, -eps])
+    translate([scallop_center_radius, 0, -wheel_thickness / 2 - eps])
       cylinder(r=scallop_radius, h=wheel_thickness + 2 * eps, center=false);
 }
 
@@ -84,11 +83,34 @@ module driven_wheel() {
   }
 }
 
+module pie_slice(angle, radius, height) {
+  pts = concat([[0, 0]], [for (i = [0:40]) [radius * cos(-angle / 2 + angle * i / 40), radius * sin(-angle / 2 + angle * i / 40)]]);
+  translate([0, 0, -height / 2]) linear_extrude(height=height) polygon(points=pts);
+}
+
+module horn_sweep_cutout(height) {
+  // Exact conservative sweep of the circular outer-horn envelope as the driven
+  // axle traverses its engagement arc in the rotating drive frame: one annular
+  // sector plus the two circular end caps. OpenSCAD angles are degrees.
+  cut_h = height + 2 * eps;
+  sweep_inner = max(eps, center_distance - moon_notch_radius);
+  sweep_outer = center_distance + moon_notch_radius;
+  union() {
+    intersection() {
+      annulus_prism(sweep_outer, sweep_inner, cut_h);
+      pie_slice(2 * alpha0, sweep_outer + 1, cut_h);
+    }
+    translate([center_distance * cos(alpha0), center_distance * sin(alpha0), 0])
+      cylinder(r=moon_notch_radius, h=cut_h, center=true, $fn=96);
+    translate([center_distance * cos(alpha0), -center_distance * sin(alpha0), 0])
+      cylinder(r=moon_notch_radius, h=cut_h, center=true, $fn=96);
+  }
+}
+
 module locking_crescent(height) {
   difference() {
     annulus_prism(lock_outer_radius, lock_inner_radius, height);
-    translate([0, 0, -height / 2 - eps])
-      pie_slice(2 * lock_gap_half_angle, lock_outer_radius + 2, height + 2 * eps);
+    horn_sweep_cutout(height);
   }
 }
 
