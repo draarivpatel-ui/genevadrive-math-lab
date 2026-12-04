@@ -14,10 +14,25 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const options = {
   n: Number(process.argv[2] || 6),
-  centerDistance: Number(process.argv[3] || 48)
+  centerDistance: Number(process.argv[3] || 60)
 };
 
 const meshes = geometry.buildAllMeshes(options);
+
+function canonical(value) {
+  if (typeof value === 'number') {
+    const rounded = Number(value.toFixed(9));
+    return Object.is(rounded, -0) ? 0 : rounded;
+  }
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) out[key] = canonical(value[key]);
+    return out;
+  }
+  return value;
+}
+
 for (const [name, mesh] of Object.entries(meshes)) {
   const validation = meshTools.validateMesh(mesh);
   if (!validation.pass) throw new Error(name + ' mesh validation failed: ' + validation.errors.join('; '));
@@ -26,6 +41,18 @@ for (const [name, mesh] of Object.entries(meshes)) {
   fs.writeFileSync(file, Buffer.from(buffer));
   console.log(file + '  triangles=' + mesh.triangleCount + ' bytes=' + buffer.byteLength);
 }
+
+const dimensions = canonical({
+  schema: 'genevadrivelab.dimensions.v1',
+  units: 'mm',
+  canonicalFloatPrecision: '9 decimal places',
+  generator: 'scripts/generate.js',
+  parameters: { n: meshes.drivenWheel ? options.n : 6, centerDistance: options.centerDistance },
+  geometry: geometry.deriveGeometry(options),
+  assembly: geometry.assemblyLayout(options),
+  honesty: { physicalPrintClaim: false, physicalMeasurementClaim: false, contestSubmissionClaim: false }
+});
+fs.writeFileSync(path.join(root, 'dimensions.json'), JSON.stringify(dimensions, null, 2) + '\n');
 
 for (const [name, text] of Object.entries({
   'geneva-driven-template.svg': svg.drivenWheelSvg(options),

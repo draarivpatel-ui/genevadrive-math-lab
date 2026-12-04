@@ -12,7 +12,7 @@
     return v - Math.PI;
   }
 
-  function insideHornSweep(g, rho, theta) {
+  function insideHornSweep(g, rho, theta, dilation) {
     // Exact continuous sweep of a circular outer-horn envelope whose center
     // traverses the driven-axle arc phi in [-alpha0, alpha0] in the rotating
     // drive frame. The nearest arc center is the angular clamp of theta.
@@ -24,7 +24,19 @@
     const cy = g.centerDistance * Math.sin(phi);
     const dx = x - cx;
     const dy = y - cy;
-    return dx * dx + dy * dy <= g.moonNotchRadius * g.moonNotchRadius;
+    const radius = g.moonNotchRadius + (dilation || 0);
+    return dx * dx + dy * dy <= radius * radius;
+  }
+
+  function polarRasterMargin(maxRadius, angularSteps, radialSteps) {
+    // Half the worst-case center-to-corner distance of one polar raster cell.
+    // Subtracting this margin before cell-centre rasterisation keeps exported
+    // material inside the nominal solid instead of letting the staircase eat
+    // the design clearance.
+    const radialStep = maxRadius / radialSteps;
+    const angularStep = TWO_PI / angularSteps;
+    const outerArc = maxRadius * angularStep;
+    return 0.5 * Math.sqrt(radialStep * radialStep + outerArc * outerArc) + 1e-9;
   }
 
   function deriveGeometry(input) {
@@ -305,21 +317,23 @@
     return b.finish(kind || 'box');
   }
 
-  function insideSlot(g, rho, theta) {
+  function insideSlot(g, rho, theta, dilation) {
+    const endCenter = g.slotEndCenter - (dilation || 0);
+    const halfWidth = g.slotHalfWidth + (dilation || 0);
     for (let k = 0; k < g.n; k += 1) {
       const delta = wrapAngle(theta - k * TWO_PI / g.n);
       const u = rho * Math.cos(delta);
       const v = rho * Math.sin(delta);
-      if (u >= g.slotEndCenter && Math.abs(v) <= g.slotHalfWidth) return true;
-      const du = u - g.slotEndCenter;
-      if (u <= g.slotEndCenter && du * du + v * v <= g.slotHalfWidth * g.slotHalfWidth) return true;
+      if (u >= endCenter && Math.abs(v) <= halfWidth) return true;
+      const du = u - endCenter;
+      if (u <= endCenter && du * du + v * v <= halfWidth * halfWidth) return true;
     }
     return false;
   }
 
-  function insideScallop(g, rho, theta) {
+  function insideScallop(g, rho, theta, dilation) {
     const d = g.scallopCenterRadius;
-    const a = g.scallopRadius;
+    const a = g.scallopRadius + (dilation || 0);
     for (let k = 0; k < g.n; k += 1) {
       const center = (k + 0.5) * TWO_PI / g.n;
       const delta = wrapAngle(theta - center);
@@ -331,6 +345,7 @@
 
   function buildDrivenWheelMesh(input) {
     const g = deriveGeometry(input);
+    const margin = polarRasterMargin(g.outerRadius, g.cfg.angularResolution, g.cfg.radialResolution);
     return buildPolarSolid({
       kind: 'geneva-driven-wheel-' + g.n,
       angularSteps: g.cfg.angularResolution,
@@ -338,26 +353,61 @@
       maxRadius: g.outerRadius,
       thickness: g.cfg.wheelThickness,
       include: function (rho, theta) {
-        if (rho < g.boreRadius || rho > g.outerRadius) return false;
-        if (insideSlot(g, rho, theta)) return false;
-        if (insideScallop(g, rho, theta)) return false;
+        if (rho < g.boreRadius + margin || rho > g.outerRadius - margin) return false;
+        if (insideSlot(g, rho, theta, margin)) return false;
+        if (insideScallop(g, rho, theta, margin)) return false;
         return true;
       }
+    });
+  }
+
+  function assemblyLayout(input) {
+    const g = deriveGeometry(input);
+    const cfg = g.cfg;
+    const bearingRingTop = cfg.baseThickness + 8;
+    const shaftZ = cfg.baseThickness;
+    const drivePlateBottom = shaftZ + 11;
+    const drivePlateTop = drivePlateBottom + cfg.drivePlateThickness;
+    const axialClearance = 0.4;
+    const drivenBottom = drivePlateTop + axialClearance;
+    const drivenTop = drivenBottom + cfg.wheelThickness;
+    return Object.freeze({
+      bearingRingBottom: cfg.baseThickness,
+      bearingRingTop,
+      bearingRingInnerRadius: 4.4,
+      bearingRingOuterRadius: 7,
+      crankJournalRadius: 4,
+      crankSquareSide: 5.2,
+      crankSquareHoleSide: 6.0,
+      shaftZ,
+      driveZ: drivePlateBottom,
+      drivePlateBottom,
+      drivePlateTop,
+      drivenZ: drivenBottom,
+      drivenBottom,
+      drivenTop,
+      axlePostRadius: cfg.axleDiameter / 2,
+      axleBoreRadius: g.boreRadius,
+      axleRadialClearance: g.boreRadius - cfg.axleDiameter / 2,
+      drivenSpacerRadius: 6,
+      drivenPostTop: drivenTop + 2,
+      crankKnobTop: shaftZ + 34,
+      axialClearance
     });
   }
 
   function buildDriveWheelMesh(input) {
     const g = deriveGeometry(input);
     const cfg = g.cfg;
-    const plateZ = 0;
-    const plateTop = cfg.drivePlateThickness / 2;
-    const featureHeight = cfg.wheelThickness;
-    const featureZ = plateTop + featureHeight / 2 - 0.25;
+    const plateZ = cfg.drivePlateThickness / 2;
+    const featureBottom = cfg.drivePlateThickness - 0.4;
+    const featureHeight = cfg.wheelThickness + 1.6;
+    const featureZ = featureBottom + featureHeight / 2;
 
     const plate = buildAnnularCylinder({
       kind: 'drive-plate',
       outerRadius: g.driveDiscRadius,
-      innerRadius: g.boreRadius,
+      innerRadius: 3.0,
       height: cfg.drivePlateThickness,
       segments: 128,
       zCenter: plateZ
@@ -371,6 +421,7 @@
       zCenter: 0
     }), g.driveRadius, 0, featureZ);
 
+    const margin = polarRasterMargin(g.lockOuterRadius, Math.min(cfg.angularResolution, 720), 36);
     const crescent = meshTools.transformMesh(buildPolarSolid({
       kind: 'locking-crescent',
       angularSteps: Math.min(cfg.angularResolution, 720),
@@ -378,64 +429,84 @@
       maxRadius: g.lockOuterRadius,
       thickness: featureHeight,
       include: function (rho, theta) {
-        if (rho < g.lockInnerRadius || rho > g.lockOuterRadius) return false;
-        return !insideHornSweep(g, rho, theta, 80);
+        if (rho < g.lockInnerRadius + margin || rho > g.lockOuterRadius - margin) return false;
+        return !insideHornSweep(g, rho, theta, margin);
       }
     }), 0, 0, featureZ);
 
-    const shaftHeight = featureHeight + 7;
-    const shaft = buildAnnularCylinder({
-      kind: 'crank-shaft',
-      outerRadius: Math.max(4.5, cfg.axleDiameter / 2 + 2.2),
-      innerRadius: 0,
-      height: shaftHeight,
-      segments: 72,
-      zCenter: plateTop + shaftHeight / 2 - 0.3
-    });
-    const armZ = plateTop + shaftHeight - 0.2;
-    const armLength = Math.max(20, g.driveRadius * 0.9);
-    const arm = meshTools.transformMesh(buildBox(armLength, 8, 3, 'crank-arm'), -armLength / 2 + 4, 0, armZ);
-    const knob = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'hand-crank-knob',
+    return meshTools.combineMeshes([plate, pin, crescent], 'geneva-drive-wheel-' + g.n);
+  }
+
+  function buildCrankShaftMesh(input) {
+    deriveGeometry(input);
+    const journal = buildAnnularCylinder({
+      kind: 'crank-lower-journal',
       outerRadius: 4,
       innerRadius: 0,
-      height: 10,
-      segments: 64,
-      zCenter: 0
-    }), -armLength + 6, 0, armZ + 5);
-
-    return meshTools.combineMeshes([plate, pin, crescent, shaft, arm, knob], 'geneva-drive-wheel-' + g.n);
+      height: 8,
+      segments: 72,
+      zCenter: 4
+    });
+    const flange = buildAnnularCylinder({
+      kind: 'crank-support-flange',
+      outerRadius: 6,
+      innerRadius: 0,
+      height: 3,
+      segments: 72,
+      zCenter: 9.5
+    });
+    const square = meshTools.transformMesh(buildBox(5.2, 5.2, 12, 'crank-square-torque-section'), 0, 0, 17);
+    const knob = buildAnnularCylinder({
+      kind: 'coaxial-thumb-crank-knob',
+      outerRadius: 7,
+      innerRadius: 0,
+      height: 11,
+      segments: 96,
+      zCenter: 28.5
+    });
+    return meshTools.combineMeshes([journal, flange, square, knob], 'geneva-crank-shaft');
   }
 
   function buildBaseMesh(input) {
     const g = deriveGeometry(input);
     const cfg = g.cfg;
+    const layout = assemblyLayout(g);
     const plate = meshTools.transformMesh(buildBox(g.baseWidth, g.baseDepth, cfg.baseThickness, 'dual-axle-base-plate'), 0, 0, cfg.baseThickness / 2);
-    const postHeight = cfg.baseThickness + cfg.drivePlateThickness + cfg.wheelThickness + 9;
-    const postRadius = cfg.axleDiameter / 2;
+
+    const drivenSpacer = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'driven-wheel-support-spacer',
+      outerRadius: layout.drivenSpacerRadius,
+      innerRadius: 0,
+      height: layout.drivenBottom,
+      segments: 72,
+      zCenter: 0
+    }), -g.centerDistance / 2, 0, layout.drivenBottom / 2);
     const drivenPost = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'driven-wheel-axle',
-      outerRadius: postRadius,
+      kind: 'driven-wheel-axle-post',
+      outerRadius: layout.axlePostRadius,
       innerRadius: 0,
-      height: postHeight,
+      height: layout.drivenPostTop,
       segments: 72,
       zCenter: 0
-    }), -g.centerDistance / 2, 0, postHeight / 2);
-    const drivePost = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'drive-wheel-axle',
-      outerRadius: postRadius,
-      innerRadius: 0,
-      height: postHeight,
-      segments: 72,
+    }), -g.centerDistance / 2, 0, layout.drivenPostTop / 2);
+
+    const ringHeight = layout.bearingRingTop - layout.bearingRingBottom;
+    const driveBearing = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'drive-crank-bearing-ring',
+      outerRadius: layout.bearingRingOuterRadius,
+      innerRadius: layout.bearingRingInnerRadius,
+      height: ringHeight,
+      segments: 96,
       zCenter: 0
-    }), g.centerDistance / 2, 0, postHeight / 2);
-    return meshTools.combineMeshes([plate, drivenPost, drivePost], 'geneva-dual-axle-base-' + g.n);
+    }), g.centerDistance / 2, 0, layout.bearingRingBottom + ringHeight / 2);
+    return meshTools.combineMeshes([plate, drivenSpacer, drivenPost, driveBearing], 'geneva-dual-axle-base-' + g.n);
   }
 
   function buildAllMeshes(input) {
     return {
       drivenWheel: buildDrivenWheelMesh(input),
       driveWheel: buildDriveWheelMesh(input),
+      crankShaft: buildCrankShaftMesh(input),
       base: buildBaseMesh(input)
     };
   }
@@ -450,8 +521,11 @@
     insideHornSweep,
     buildDrivenWheelMesh,
     buildDriveWheelMesh,
+    buildCrankShaftMesh,
     buildBaseMesh,
     buildAllMeshes,
+    assemblyLayout,
+    polarRasterMargin,
     wrapAngle
   });
 });

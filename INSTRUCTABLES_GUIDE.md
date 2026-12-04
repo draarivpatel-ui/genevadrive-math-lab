@@ -148,9 +148,9 @@ From the repository root, examples are:
 
 ```sh
 node --test
-node scripts/generate.js 6 48
-node scripts/generate.js 4 48
-node scripts/generate.js 8 48
+node scripts/generate.js 6 60
+node scripts/generate.js 4 60
+node scripts/generate.js 8 60
 ```
 
 The generator writes local binary STL files and deterministic SVG templates into the project output folder. The exact filenames depend on the selected slot count. The browser studio can generate the same families of files without uploading geometry anywhere.
@@ -185,7 +185,7 @@ None of those actions have been performed for this draft. They are presented sol
 
 ## Step 8 — Assembly concept for a future build
 
-The intended tabletop layout has two vertical axles on a base plate. The driven wheel rides on one axle, the drive wheel on the other, and the upper crank provides hand input. The pin and locking crescent rotate with the drive wheel. During motion, the pin engages a radial slot. During dwell, the convex locking arc faces a concave scallop and constrains the driven wheel in the ideal design.
+The intended tabletop layout uses a fixed axle post for the driven wheel and a fixed bearing ring for the separate coaxial crank shaft. The drive plate is vertically below the driven wheel with a 0.4 mm axial air gap. Its pin and locking crescent rise into the driven-wheel thickness, while the plate itself remains below that wheel. The crank shaft passes through the drive plate square torque hole and rotates in the bearing ring. The pin, locking crescent, drive plate, and crank shaft rotate together. During motion, the pin engages a radial slot. During dwell, the convex locking arc faces a concave scallop and constrains the driven wheel in the ideal design.
 
 Because overlapping printed plastic, surface roughness, axle perpendicularity, and clearance all affect the real mechanism, final physical instructions should be written only after a genuine build is documented.
 

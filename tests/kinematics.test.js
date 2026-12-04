@@ -6,9 +6,9 @@ const K = require('../src/kinematics');
 
 for (const n of [4, 6, 8]) {
   test('n=' + n + ' exact center distance, tangent entry, dwell, and index endpoints', () => {
-    const kin = K.makeKinematics({ n, centerDistance: 48 });
-    assert.equal(kin.centerDistance, 48);
-    assert.ok(Math.abs(kin.driveRadius - 48 * Math.sin(Math.PI / n)) < 1e-12);
+    const kin = K.makeKinematics({ n, centerDistance: 60 });
+    assert.equal(kin.centerDistance, 60);
+    assert.ok(Math.abs(kin.driveRadius - 60 * Math.sin(Math.PI / n)) < 1e-12);
     assert.ok(Math.abs(kin.centerDistance - kin.driveRadius / Math.sin(Math.PI / n)) < 1e-12);
     assert.equal(kin.dwellRatio, (n + 2) / (2 * n));
 
@@ -39,7 +39,7 @@ for (const n of [4, 6, 8]) {
   });
 
   test('n=' + n + ' velocity, acceleration, jerk, and extrema are analytically consistent', () => {
-    const kin = K.makeKinematics({ n, centerDistance: 48 });
+    const kin = K.makeKinematics({ n, centerDistance: 60 });
     const ext = kin.extrema();
     const expectedVelocity = kin.driveRadius / (kin.centerDistance - kin.driveRadius);
     assert.ok(Math.abs(ext.velocity.maximum - expectedVelocity) < 1e-12);

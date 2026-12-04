@@ -6,13 +6,13 @@
 
   const DEFAULTS = Object.freeze({
     n: 6,
-    centerDistance: 48,
+    centerDistance: 60,
     pinDiameter: 4,
     pinClearance: 0.4,
     lockingClearance: 0.4,
     minWall: 2.4,
     axleDiameter: 4,
-    axleClearance: 0.4,
+    axleClearance: 0.8,
     wheelThickness: 6,
     drivePlateThickness: 3,
     baseThickness: 5,
@@ -36,7 +36,7 @@
 
     const errors = [];
     if (![4, 6, 8].includes(cfg.n)) errors.push('n must be 4, 6, or 8');
-    if (!(cfg.centerDistance > 20 && cfg.centerDistance <= 90)) errors.push('centerDistance must be within (20,90] mm');
+    if (!(cfg.centerDistance >= 55 && cfg.centerDistance <= 90)) errors.push('centerDistance must be within [55,90] mm for the printable vertical assembly');
     if (!(cfg.pinDiameter >= 3 && cfg.pinDiameter <= 8)) errors.push('pinDiameter must be within 3..8 mm');
     if (!(cfg.pinClearance >= 0.35 && cfg.pinClearance <= 1.2)) errors.push('pinClearance must be at least 0.35 mm');
     if (!(cfg.lockingClearance >= 0.35 && cfg.lockingClearance <= 1.2)) errors.push('lockingClearance must be at least 0.35 mm');

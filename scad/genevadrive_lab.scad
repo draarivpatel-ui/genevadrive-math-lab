@@ -3,7 +3,7 @@
 
 /* [Mechanism] */
 n = 6; // [4, 6, 8]
-center_distance = 48; // [34:0.1:64]
+center_distance = 60; // [34:0.1:64]
 part = "assembly"; // [assembly, driven, drive, base]
 
 /* [Print clearances] */
@@ -12,7 +12,7 @@ pin_clearance = 0.40;       // per side; minimum recommended 0.35
 locking_clearance = 0.40;   // minimum recommended 0.35
 min_wall = 2.40;
 axle_diameter = 4.0;
-axle_clearance = 0.40;      // diametral clearance
+axle_clearance = 0.80;      // diametral clearance, 0.40 mm per side
 slot_end_clearance = 0.50;
 outer_margin = 0.0;
 
@@ -124,27 +124,42 @@ module drive_wheel() {
     }
     translate([drive_radius, 0, feature_z]) cylinder(r=pin_radius, h=wheel_thickness, center=true);
     translate([0, 0, feature_z]) locking_crescent(wheel_thickness);
-    shaft_h = wheel_thickness + 7;
-    translate([0, 0, plate_top + shaft_h / 2 - 0.3]) cylinder(r=max(4.5, axle_diameter / 2 + 2.2), h=shaft_h, center=true);
-    arm_len = max(20, drive_radius * 0.9);
-    translate([-arm_len / 2 + 4, 0, plate_top + shaft_h - 0.2]) cube([arm_len, 8, 3], center=true);
-    translate([-arm_len + 6, 0, plate_top + shaft_h + 4.8]) cylinder(r=4, h=10, center=true);
+    // The plate is driven by a separate square torque shaft, not a solid
+    // coaxial plug.  The 6.0 mm square hole leaves 0.4 mm per side around
+    // the 5.2 mm shaft in the manufactured assembly.
+    translate([0, 0, feature_z]) cube([6.0, 6.0, wheel_thickness + 1.0], center=true);
   }
 }
 
 module base_plate() {
-  post_h = base_thickness + drive_plate_thickness + wheel_thickness + 9;
+  driven_bottom = 19.4;
+  driven_top = driven_bottom + wheel_thickness;
   union() {
     translate([0, 0, base_thickness / 2]) cube([base_width, base_depth, base_thickness], center=true);
-    translate([-center_distance / 2, 0, post_h / 2]) cylinder(r=axle_diameter / 2, h=post_h, center=true);
-    translate([center_distance / 2, 0, post_h / 2]) cylinder(r=axle_diameter / 2, h=post_h, center=true);
+    translate([-center_distance / 2, 0, driven_bottom / 2]) cylinder(r=6, h=driven_bottom, center=true);
+    translate([-center_distance / 2, 0, (driven_top + 2) / 2]) cylinder(r=axle_diameter / 2, h=driven_top + 2, center=true);
+    translate([center_distance / 2, 0, base_thickness + 4])
+      difference() {
+        cylinder(r=7, h=8, center=true);
+        cylinder(r=4.4, h=8.2, center=true);
+      }
+  }
+}
+
+module crank_shaft() {
+  union() {
+    cylinder(r=4, h=8, center=false);
+    translate([0, 0, 8]) cylinder(r=6, h=3, center=false);
+    translate([0, 0, 17]) cube([5.2, 5.2, 12], center=true);
+    translate([0, 0, 28.5]) cylinder(r=7, h=11, center=true);
   }
 }
 
 module assembly() {
   color("#555555") base_plate();
-  translate([-center_distance / 2, 0, base_thickness + drive_plate_thickness + wheel_thickness / 2]) color("#e9c46a") driven_wheel();
-  translate([center_distance / 2, 0, base_thickness + drive_plate_thickness / 2]) color("#90be6d") drive_wheel();
+  translate([-center_distance / 2, 0, 19.4 + wheel_thickness / 2]) color("#e9c46a") driven_wheel();
+  translate([center_distance / 2, 0, 16 + drive_plate_thickness / 2]) color("#90be6d") drive_wheel();
+  translate([center_distance / 2, 0, base_thickness]) color("#f4a261") crank_shaft();
 }
 
 if (part == "driven") driven_wheel();
