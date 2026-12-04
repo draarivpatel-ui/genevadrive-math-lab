@@ -75,7 +75,7 @@ select, input, button {
   font: inherit;
 }
 
-select, input[type="range"] { width: 100%; }
+select, input[type="range"] { width: 100%; min-height: 24px; }
 
 output { float: right; color: var(--ink); font-variant-numeric: tabular-nums; }
 

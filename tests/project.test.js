@@ -56,6 +56,7 @@ test('mobile controls keep WCAG AA text contrast and explicit keyboard focus sty
   assert.match(css, /button:hover { background: #076a7a; }/);
   assert.match(css, /button:focus-visible, select:focus-visible, input:focus-visible/);
   assert.match(css, /outline: 3px solid #b45309;/);
+  assert.match(css, /min-height: 24px;/);
 });
 
 test('OpenSCAD source encodes exact Geneva relation and print constraints', () => {
