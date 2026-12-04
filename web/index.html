@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GenevaDriveLab — Parametric Intermittent-Motion Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>GenevaDriveLab</h1>
+      <p>Parametric 4/6/8-slot intermittent-motion Maltese-cross mechanism studio</p>
+    </div>
+    <div class="badge">offline · zero dependencies</div>
+  </header>
+
+  <main>
+    <section class="panel controls" aria-label="Mechanism controls">
+      <label>Slots
+        <select id="slots">
+          <option value="4">4-slot</option>
+          <option value="6" selected>6-slot</option>
+          <option value="8">8-slot</option>
+        </select>
+      </label>
+      <label>Center distance <output id="centerOut">48.0 mm</output>
+        <input id="centerDistance" type="range" min="34" max="64" step="0.1" value="48">
+      </label>
+      <label>Crank speed <output id="speedOut">0.55 rev/s</output>
+        <input id="speed" type="range" min="0.05" max="1.5" step="0.01" value="0.55">
+      </label>
+      <div class="button-row">
+        <button id="play">Pause</button>
+        <button id="reset">Reset crank</button>
+      </div>
+      <div class="button-row">
+        <button id="exportDrive">Drive STL</button>
+        <button id="exportDriven">Driven STL</button>
+        <button id="exportBase">Base STL</button>
+      </div>
+      <div class="button-row">
+        <button id="exportDriveSvg">Drive SVG</button>
+        <button id="exportDrivenSvg">Driven SVG</button>
+        <button id="exportAssemblySvg">Assembly SVG</button>
+      </div>
+      <dl class="metrics">
+        <div><dt>Exact drive radius</dt><dd id="driveRadius">—</dd></div>
+        <div><dt>Dwell ratio</dt><dd id="dwell">—</dd></div>
+        <div><dt>Peak velocity ratio</dt><dd id="peakVelocity">—</dd></div>
+        <div><dt>Peak acceleration</dt><dd id="peakAcceleration">—</dd></div>
+        <div><dt>Peak smooth jerk</dt><dd id="peakJerk">—</dd></div>
+        <div><dt>Base envelope</dt><dd id="baseEnvelope">—</dd></div>
+      </dl>
+      <p id="status" role="status">Ready.</p>
+    </section>
+
+    <section class="panel stage-panel">
+      <h2>Mechanism animation</h2>
+      <canvas id="mechanism" width="900" height="520" aria-label="Animated Geneva mechanism"></canvas>
+      <p class="note">The driven wheel advances one slot pitch per crank revolution and dwells while the locking crescent is engaged.</p>
+    </section>
+
+    <section class="panel plot-panel">
+      <h2>Real-time kinematics vs crank angle</h2>
+      <canvas id="plots" width="900" height="390" aria-label="Angular velocity and acceleration plots"></canvas>
+      <p class="note">Curves are normalized per revolution. Velocity is ω₂/ω₁; acceleration and jerk are reported for constant input speed in radian-parameter units.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>All computation, STL writing, SVG export, and rendering run locally in this page. No network calls, CDNs, fonts, analytics, or package dependencies.</p>
+  </footer>
+
+  <script src="../src/config.js"></script>
+  <script src="../src/mesh.js"></script>
+  <script src="../src/kinematics.js"></script>
+  <script src="../src/geometry.js"></script>
+  <script src="../src/stl.js"></script>
+  <script src="../src/svg.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

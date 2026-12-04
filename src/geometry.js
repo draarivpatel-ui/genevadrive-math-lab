@@ -1,0 +1,378 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./config'), require('./mesh'));
+  else root.GenevaGeometry = factory(root.GenevaConfig, root.MeshTools);
+})(typeof self !== 'undefined' ? self : globalThis, function (configModule, meshTools) {
+  'use strict';
+
+  const TWO_PI = Math.PI * 2;
+
+  function wrapAngle(delta) {
+    let v = (delta + Math.PI) % TWO_PI;
+    if (v < 0) v += TWO_PI;
+    return v - Math.PI;
+  }
+
+  function deriveGeometry(input) {
+    const cfg = configModule.normalizeConfig(input);
+    const n = cfg.n;
+    const C = cfg.centerDistance;
+    const driveRadius = C * Math.sin(Math.PI / n);
+    const pinRadius = cfg.pinDiameter / 2;
+    const slotWidth = cfg.pinDiameter + 2 * cfg.pinClearance;
+    const slotHalfWidth = slotWidth / 2;
+    const boreRadius = cfg.axleDiameter / 2 + cfg.axleClearance / 2;
+    const qmin = C - driveRadius;
+    const qmax = Math.sqrt(C * C - driveRadius * driveRadius);
+    const slotInner = qmin - pinRadius - cfg.slotEndClearance - slotHalfWidth;
+    const slotEndCenter = slotInner + slotHalfWidth;
+    const outerRadius = qmax + pinRadius + cfg.minWall + cfg.outerMargin;
+    const driveDiscRadius = driveRadius + pinRadius + cfg.minWall + cfg.outerMargin;
+    const lockOuterRadius = driveDiscRadius - 2.0;
+    const lockInnerRadius = Math.max(boreRadius + cfg.minWall, lockOuterRadius - 5.2);
+    const scallopRadius = lockOuterRadius + cfg.lockingClearance;
+    const scallopDepth = Math.min(3.0, Math.max(2.2, outerRadius * 0.05));
+    const scallopCenterRadius = outerRadius - scallopDepth + scallopRadius;
+    const alpha0 = Math.PI / 2 - Math.PI / n;
+    const lockGapHalfAngle = alpha0 + 8 * Math.PI / 180;
+    const baseWidth = C + outerRadius + driveDiscRadius + 14;
+    const baseDepth = 2 * Math.max(outerRadius, driveDiscRadius) + 14;
+    const wallAtHub = slotInner - boreRadius;
+    const radialOuterWall = outerRadius - (qmax + pinRadius);
+    const derived = Object.freeze({
+      n,
+      centerDistance: C,
+      driveRadius,
+      pinRadius,
+      slotWidth,
+      slotHalfWidth,
+      boreRadius,
+      qmin,
+      qmax,
+      slotInner,
+      slotEndCenter,
+      outerRadius,
+      driveDiscRadius,
+      lockOuterRadius,
+      lockInnerRadius,
+      scallopRadius,
+      scallopDepth,
+      scallopCenterRadius,
+      alpha0,
+      lockGapHalfAngle,
+      baseWidth,
+      baseDepth,
+      wallAtHub,
+      radialOuterWall,
+      dwellRatio: (n + 2) / (2 * n),
+      cfg
+    });
+
+    const errors = [];
+    if (cfg.pinClearance < 0.35) errors.push('pin-to-slot clearance below 0.35 mm');
+    if (cfg.lockingClearance < 0.35) errors.push('locking-arc clearance below 0.35 mm');
+    if (!(wallAtHub >= cfg.minWall)) errors.push('hub wall ' + wallAtHub.toFixed(3) + ' mm below ' + cfg.minWall + ' mm');
+    if (!(radialOuterWall >= cfg.minWall)) errors.push('outer wall ' + radialOuterWall.toFixed(3) + ' mm below minimum');
+    if (!(baseWidth <= 180 && baseDepth <= 180)) errors.push('base ' + baseWidth.toFixed(2) + 'x' + baseDepth.toFixed(2) + ' mm exceeds 180x180 mm bed');
+    if (!(qmin > 0)) errors.push('pin closest approach must be positive');
+    if (errors.length) throw new Error('Invalid Geneva geometry: ' + errors.join('; '));
+    return derived;
+  }
+
+  // Builds a closed extrusion of a polar raster region. Cells are complete annular
+  // sectors; internal side faces are omitted, yielding a deterministic closed solid.
+  function buildPolarSolid(options) {
+    const angularSteps = Math.trunc(options.angularSteps);
+    const radialSteps = Math.trunc(options.radialSteps);
+    const maxRadius = options.maxRadius;
+    const thickness = options.thickness;
+    const include = options.include;
+    const zCenter = options.zCenter || 0;
+    if (!Number.isInteger(angularSteps) || angularSteps < 8) throw new Error('angularSteps must be >= 8');
+    if (!Number.isInteger(radialSteps) || radialSteps < 2) throw new Error('radialSteps must be >= 2');
+    if (!(maxRadius > 0) || !(thickness > 0)) throw new Error('maxRadius and thickness must be positive');
+
+    const radialStep = maxRadius / radialSteps;
+    const z0 = zCenter - thickness / 2;
+    const z1 = zCenter + thickness / 2;
+    const mask = new Array(angularSteps);
+    let cellCount = 0;
+    for (let i = 0; i < angularSteps; i += 1) {
+      mask[i] = new Uint8Array(radialSteps);
+      const theta = (i + 0.5) * TWO_PI / angularSteps;
+      for (let j = 0; j < radialSteps; j += 1) {
+        const rho = (j + 0.5) * radialStep;
+        if (include(rho, theta, i, j)) {
+          mask[i][j] = 1;
+          cellCount += 1;
+        }
+      }
+    }
+    if (cellCount === 0) throw new Error('polar solid inclusion mask is empty');
+
+    const builder = new meshTools.MeshBuilder();
+    function vertex(angleIndex, radiusIndex, z) {
+      const theta = (angleIndex % angularSteps) * TWO_PI / angularSteps;
+      const rho = radiusIndex * radialStep;
+      return builder.addVertex(rho * Math.cos(theta), rho * Math.sin(theta), z);
+    }
+
+    for (let i = 0; i < angularSteps; i += 1) {
+      const ip = (i + 1) % angularSteps;
+      const im = (i + angularSteps - 1) % angularSteps;
+      for (let j = 0; j < radialSteps; j += 1) {
+        if (!mask[i][j]) continue;
+        const v0 = vertex(i, j, z0);
+        const v1 = vertex(ip, j, z0);
+        const v2 = vertex(ip, j + 1, z0);
+        const v3 = vertex(i, j + 1, z0);
+        const v4 = vertex(i, j, z1);
+        const v5 = vertex(ip, j, z1);
+        const v6 = vertex(ip, j + 1, z1);
+        const v7 = vertex(i, j + 1, z1);
+
+        builder.addTriangle(v4, v5, v6);
+        builder.addTriangle(v4, v6, v7);
+        builder.addTriangle(v0, v3, v2);
+        builder.addTriangle(v0, v2, v1);
+
+        if (j === 0 || !mask[i][j - 1]) {
+          builder.addTriangle(v0, v1, v5);
+          builder.addTriangle(v0, v5, v4);
+        }
+        if (j === radialSteps - 1 || !mask[i][j + 1]) {
+          builder.addTriangle(v2, v3, v7);
+          builder.addTriangle(v2, v7, v6);
+        }
+        if (!mask[ip][j]) {
+          builder.addTriangle(v1, v2, v6);
+          builder.addTriangle(v1, v6, v5);
+        }
+        if (!mask[im][j]) {
+          builder.addTriangle(v3, v0, v4);
+          builder.addTriangle(v3, v4, v7);
+        }
+      }
+    }
+
+    const mesh = builder.finish(options.kind || 'polar-solid');
+    mesh.cellCount = cellCount;
+    return mesh;
+  }
+
+  function buildAnnularCylinder(options) {
+    const outerRadius = options.outerRadius;
+    const innerRadius = options.innerRadius || 0;
+    const height = options.height;
+    const segments = Math.max(12, Math.trunc(options.segments || 96));
+    const z0 = (options.zCenter || 0) - height / 2;
+    const z1 = (options.zCenter || 0) + height / 2;
+    const builder = new meshTools.MeshBuilder();
+    const bo = [];
+    const to = [];
+    const bi = [];
+    const ti = [];
+    for (let i = 0; i < segments; i += 1) {
+      const a = TWO_PI * i / segments;
+      const xo = outerRadius * Math.cos(a);
+      const yo = outerRadius * Math.sin(a);
+      bo.push(builder.addVertex(xo, yo, z0));
+      to.push(builder.addVertex(xo, yo, z1));
+      if (innerRadius > 0) {
+        const xi = innerRadius * Math.cos(a);
+        const yi = innerRadius * Math.sin(a);
+        bi.push(builder.addVertex(xi, yi, z0));
+        ti.push(builder.addVertex(xi, yi, z1));
+      }
+    }
+    let bc = -1;
+    let tc = -1;
+    if (!(innerRadius > 0)) {
+      bc = builder.addVertex(0, 0, z0);
+      tc = builder.addVertex(0, 0, z1);
+    }
+    for (let i = 0; i < segments; i += 1) {
+      const j = (i + 1) % segments;
+      builder.addTriangle(bo[i], bo[j], to[j]);
+      builder.addTriangle(bo[i], to[j], to[i]);
+      if (innerRadius > 0) {
+        builder.addTriangle(to[i], to[j], ti[j]);
+        builder.addTriangle(to[i], ti[j], ti[i]);
+        builder.addTriangle(bo[i], bi[i], bi[j]);
+        builder.addTriangle(bo[i], bi[j], bo[j]);
+        builder.addTriangle(bi[i], ti[i], ti[j]);
+        builder.addTriangle(bi[i], ti[j], bi[j]);
+      } else {
+        builder.addTriangle(tc, to[i], to[j]);
+        builder.addTriangle(bc, bo[j], bo[i]);
+      }
+    }
+    return builder.finish(options.kind || (innerRadius > 0 ? 'annular-cylinder' : 'solid-cylinder'));
+  }
+
+  function buildBox(width, depth, height, kind) {
+    const x = width / 2;
+    const y = depth / 2;
+    const z = height / 2;
+    const b = new meshTools.MeshBuilder();
+    const v = [
+      b.addVertex(-x, -y, -z), b.addVertex(x, -y, -z), b.addVertex(x, y, -z), b.addVertex(-x, y, -z),
+      b.addVertex(-x, -y, z), b.addVertex(x, -y, z), b.addVertex(x, y, z), b.addVertex(-x, y, z)
+    ];
+    b.addTriangle(v[0], v[3], v[2]); b.addTriangle(v[0], v[2], v[1]);
+    b.addTriangle(v[4], v[5], v[6]); b.addTriangle(v[4], v[6], v[7]);
+    b.addTriangle(v[0], v[1], v[5]); b.addTriangle(v[0], v[5], v[4]);
+    b.addTriangle(v[1], v[2], v[6]); b.addTriangle(v[1], v[6], v[5]);
+    b.addTriangle(v[2], v[3], v[7]); b.addTriangle(v[2], v[7], v[6]);
+    b.addTriangle(v[3], v[0], v[4]); b.addTriangle(v[3], v[4], v[7]);
+    return b.finish(kind || 'box');
+  }
+
+  function insideSlot(g, rho, theta) {
+    for (let k = 0; k < g.n; k += 1) {
+      const delta = wrapAngle(theta - k * TWO_PI / g.n);
+      const u = rho * Math.cos(delta);
+      const v = rho * Math.sin(delta);
+      if (u >= g.slotEndCenter && Math.abs(v) <= g.slotHalfWidth) return true;
+      const du = u - g.slotEndCenter;
+      if (u <= g.slotEndCenter && du * du + v * v <= g.slotHalfWidth * g.slotHalfWidth) return true;
+    }
+    return false;
+  }
+
+  function insideScallop(g, rho, theta) {
+    const d = g.scallopCenterRadius;
+    const a = g.scallopRadius;
+    for (let k = 0; k < g.n; k += 1) {
+      const center = (k + 0.5) * TWO_PI / g.n;
+      const delta = wrapAngle(theta - center);
+      const distanceSquared = rho * rho + d * d - 2 * rho * d * Math.cos(delta);
+      if (distanceSquared <= a * a) return true;
+    }
+    return false;
+  }
+
+  function buildDrivenWheelMesh(input) {
+    const g = deriveGeometry(input);
+    return buildPolarSolid({
+      kind: 'geneva-driven-wheel-' + g.n,
+      angularSteps: g.cfg.angularResolution,
+      radialSteps: g.cfg.radialResolution,
+      maxRadius: g.outerRadius,
+      thickness: g.cfg.wheelThickness,
+      include: function (rho, theta) {
+        if (rho < g.boreRadius || rho > g.outerRadius) return false;
+        if (insideSlot(g, rho, theta)) return false;
+        if (insideScallop(g, rho, theta)) return false;
+        return true;
+      }
+    });
+  }
+
+  function buildDriveWheelMesh(input) {
+    const g = deriveGeometry(input);
+    const cfg = g.cfg;
+    const plateZ = 0;
+    const plateTop = cfg.drivePlateThickness / 2;
+    const featureHeight = cfg.wheelThickness;
+    const featureZ = plateTop + featureHeight / 2 - 0.25;
+
+    const plate = buildAnnularCylinder({
+      kind: 'drive-plate',
+      outerRadius: g.driveDiscRadius,
+      innerRadius: g.boreRadius,
+      height: cfg.drivePlateThickness,
+      segments: 128,
+      zCenter: plateZ
+    });
+    const pin = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'drive-pin',
+      outerRadius: g.pinRadius,
+      innerRadius: 0,
+      height: featureHeight,
+      segments: 72,
+      zCenter: 0
+    }), g.driveRadius, 0, featureZ);
+
+    const crescent = meshTools.transformMesh(buildPolarSolid({
+      kind: 'locking-crescent',
+      angularSteps: Math.min(cfg.angularResolution, 720),
+      radialSteps: 36,
+      maxRadius: g.lockOuterRadius,
+      thickness: featureHeight,
+      include: function (rho, theta) {
+        if (rho < g.lockInnerRadius || rho > g.lockOuterRadius) return false;
+        return Math.abs(wrapAngle(theta)) > g.lockGapHalfAngle;
+      }
+    }), 0, 0, featureZ);
+
+    const shaftHeight = featureHeight + 7;
+    const shaft = buildAnnularCylinder({
+      kind: 'crank-shaft',
+      outerRadius: Math.max(4.5, cfg.axleDiameter / 2 + 2.2),
+      innerRadius: 0,
+      height: shaftHeight,
+      segments: 72,
+      zCenter: plateTop + shaftHeight / 2 - 0.3
+    });
+    const armZ = plateTop + shaftHeight - 0.2;
+    const armLength = Math.max(20, g.driveRadius * 0.9);
+    const arm = meshTools.transformMesh(buildBox(armLength, 8, 3, 'crank-arm'), -armLength / 2 + 4, 0, armZ);
+    const knob = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'hand-crank-knob',
+      outerRadius: 4,
+      innerRadius: 0,
+      height: 10,
+      segments: 64,
+      zCenter: 0
+    }), -armLength + 6, 0, armZ + 5);
+
+    return meshTools.combineMeshes([plate, pin, crescent, shaft, arm, knob], 'geneva-drive-wheel-' + g.n);
+  }
+
+  function buildBaseMesh(input) {
+    const g = deriveGeometry(input);
+    const cfg = g.cfg;
+    const plate = meshTools.transformMesh(buildBox(g.baseWidth, g.baseDepth, cfg.baseThickness, 'dual-axle-base-plate'), 0, 0, cfg.baseThickness / 2);
+    const postHeight = cfg.baseThickness + cfg.drivePlateThickness + cfg.wheelThickness + 9;
+    const postRadius = cfg.axleDiameter / 2;
+    const drivenPost = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'driven-wheel-axle',
+      outerRadius: postRadius,
+      innerRadius: 0,
+      height: postHeight,
+      segments: 72,
+      zCenter: 0
+    }), -g.centerDistance / 2, 0, postHeight / 2);
+    const drivePost = meshTools.transformMesh(buildAnnularCylinder({
+      kind: 'drive-wheel-axle',
+      outerRadius: postRadius,
+      innerRadius: 0,
+      height: postHeight,
+      segments: 72,
+      zCenter: 0
+    }), g.centerDistance / 2, 0, postHeight / 2);
+    return meshTools.combineMeshes([plate, drivenPost, drivePost], 'geneva-dual-axle-base-' + g.n);
+  }
+
+  function buildAllMeshes(input) {
+    return {
+      drivenWheel: buildDrivenWheelMesh(input),
+      driveWheel: buildDriveWheelMesh(input),
+      base: buildBaseMesh(input)
+    };
+  }
+
+  return Object.freeze({
+    deriveGeometry,
+    buildPolarSolid,
+    buildAnnularCylinder,
+    buildBox,
+    insideSlot,
+    insideScallop,
+    buildDrivenWheelMesh,
+    buildDriveWheelMesh,
+    buildBaseMesh,
+    buildAllMeshes,
+    wrapAngle
+  });
+});

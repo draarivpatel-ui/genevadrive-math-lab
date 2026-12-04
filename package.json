@@ -1,0 +1,12 @@
+{
+  "name": "genevadrive-math-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency parametric 4/6/8-slot Geneva intermittent-motion Maltese-cross mechanism lab",
+  "scripts": {
+    "test": "node --test",
+    "generate": "node scripts/generate.js",
+    "serve": "node scripts/serve.js"
+  },
+  "license": "UNLICENSED"
+}
