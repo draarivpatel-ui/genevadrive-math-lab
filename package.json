@@ -8,5 +8,5 @@
     "generate": "node scripts/generate.js",
     "serve": "node scripts/serve.js"
   },
-  "license": "UNLICENSED"
+  "license": "MIT"
 }
