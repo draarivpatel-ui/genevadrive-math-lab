@@ -8,18 +8,19 @@
     n: 6,
     centerDistance: 60,
     pinDiameter: 4,
-    pinClearance: 0.4,
-    lockingClearance: 0.4,
+    pinClearance: 0.55,
+    lockingClearance: 0.5,
     minWall: 2.4,
     axleDiameter: 4,
     axleClearance: 0.8,
+    pinBoreClearance: 0.8,
     wheelThickness: 6,
-    drivePlateThickness: 3,
+    drivePlateThickness: 4,
     baseThickness: 5,
     angularResolution: 720,
     radialResolution: 96,
-    slotEndClearance: 0.5,
-    outerMargin: 0
+    slotEndClearance: 0.6,
+    outerMargin: 1.8
   });
 
   function numberOrDefault(value, fallback) {
@@ -43,6 +44,7 @@
     if (!(cfg.minWall >= 2.4)) errors.push('minWall must be at least 2.4 mm');
     if (!(cfg.axleDiameter >= 3 && cfg.axleDiameter <= 8)) errors.push('axleDiameter must be within 3..8 mm');
     if (!(cfg.axleClearance >= 0.2 && cfg.axleClearance <= 1)) errors.push('axleClearance must be within 0.2..1 mm');
+    if (!(cfg.pinBoreClearance >= 0.7 && cfg.pinBoreClearance <= 1.2)) errors.push('pinBoreClearance must be within 0.7..1.2 mm diametral');
     if (!(cfg.wheelThickness >= 4 && cfg.wheelThickness <= 10)) errors.push('wheelThickness must be within 4..10 mm');
     if (!(cfg.baseThickness >= 3 && cfg.baseThickness <= 8)) errors.push('baseThickness must be within 3..8 mm');
     if (!(cfg.angularResolution >= 144 && cfg.angularResolution <= 1440)) errors.push('angularResolution must be within 144..1440');

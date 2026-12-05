@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./config'), require('./mesh'));
-  else root.GenevaGeometry = factory(root.GenevaConfig, root.MeshTools);
-})(typeof self !== 'undefined' ? self : globalThis, function (configModule, meshTools) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./config'), require('./mesh'), require('./planar'));
+  else root.GenevaGeometry = factory(root.GenevaConfig, root.MeshTools, root.PlanarTools);
+})(typeof self !== 'undefined' ? self : globalThis, function (configModule, meshTools, planar) {
   'use strict';
 
   const TWO_PI = Math.PI * 2;
@@ -45,6 +45,7 @@
     const C = cfg.centerDistance;
     const driveRadius = C * Math.sin(Math.PI / n);
     const pinRadius = cfg.pinDiameter / 2;
+    const pinBoreRadius = pinRadius + cfg.pinBoreClearance / 2;
     const slotWidth = cfg.pinDiameter + 2 * cfg.pinClearance;
     const slotHalfWidth = slotWidth / 2;
     const boreRadius = cfg.axleDiameter / 2 + cfg.axleClearance / 2;
@@ -54,9 +55,9 @@
     const slotEndCenter = slotInner + slotHalfWidth;
     const nominalWheelRadius = Math.sqrt(qmax * qmax + slotHalfWidth * slotHalfWidth);
     const outerRadius = nominalWheelRadius + cfg.outerMargin;
-    const driveDiscRadius = driveRadius + pinRadius + cfg.minWall + cfg.outerMargin;
+    const driveDiscRadius = driveRadius + pinBoreRadius + cfg.minWall;
     const lockOuterRadius = driveRadius - pinRadius - cfg.lockingClearance;
-    const lockInnerRadius = Math.max(boreRadius + cfg.minWall, lockOuterRadius - 5.2);
+    const lockInnerRadius = boreRadius;
     const scallopRadius = lockOuterRadius + cfg.lockingClearance;
     const scallopCenterRadius = C;
     const scallopDepth = outerRadius - (scallopCenterRadius - scallopRadius);
@@ -66,11 +67,12 @@
     let largestSweptAngle = 0;
     for (let i = 0; i <= 720; i += 1) {
       const theta = Math.PI * i / 720;
-      if (insideHornSweep(sweepProbe, lockOuterRadius, theta, 72)) largestSweptAngle = theta;
+      if (insideHornSweep(sweepProbe, lockOuterRadius, theta, 0)) largestSweptAngle = theta;
     }
     const lockGapHalfAngle = largestSweptAngle + Math.PI / 720;
-    const baseWidth = C + outerRadius + driveDiscRadius + 14;
-    const baseDepth = 2 * Math.max(outerRadius, driveDiscRadius) + 14;
+    const bossRadius = 7;
+    const baseWidth = C + 40;
+    const baseDepth = 50;
     const wallAtHub = slotInner - boreRadius;
     const lockingRootRadius = scallopCenterRadius - scallopRadius;
     const lockingRootWall = lockingRootRadius - boreRadius;
@@ -81,6 +83,7 @@
       centerDistance: C,
       driveRadius,
       pinRadius,
+      pinBoreRadius,
       slotWidth,
       slotHalfWidth,
       boreRadius,
@@ -99,6 +102,7 @@
       moonNotchRadius,
       alpha0,
       lockGapHalfAngle,
+      bossRadius,
       baseWidth,
       baseDepth,
       wallAtHub,
@@ -118,45 +122,22 @@
     if (!(scallopDepth > cfg.minWall)) errors.push('locking scallop depth is insufficient for positive engagement');
     if (!(baseWidth <= 180 && baseDepth <= 180)) errors.push('base ' + baseWidth.toFixed(2) + 'x' + baseDepth.toFixed(2) + ' mm exceeds 180x180 mm bed');
     if (!(qmin > 0)) errors.push('pin closest approach must be positive');
+    if (!(driveDiscRadius - (driveRadius + pinBoreRadius) + 1e-9 >= 1.8)) errors.push('pin bore edge wall below 1.8 mm');
     if (errors.length) throw new Error('Invalid Geneva geometry: ' + errors.join('; '));
     return derived;
   }
 
-  // Builds a closed extrusion of a polar raster region. Cells are complete annular
-  // sectors; internal side faces are omitted, yielding a deterministic closed solid.
-  function buildPolarSolid(options) {
-    const angularSteps = Math.trunc(options.angularSteps);
-    const radialSteps = Math.trunc(options.radialSteps);
-    const maxRadius = options.maxRadius;
-    const thickness = options.thickness;
-    const include = options.include;
-    const zCenter = options.zCenter || 0;
-    if (!Number.isInteger(angularSteps) || angularSteps < 8) throw new Error('angularSteps must be >= 8');
-    if (!Number.isInteger(radialSteps) || radialSteps < 2) throw new Error('radialSteps must be >= 2');
-    if (!(maxRadius > 0) || !(thickness > 0)) throw new Error('maxRadius and thickness must be positive');
+  function keyOf(i, j, angularSteps) {
+    return ((i % angularSteps) + angularSteps) % angularSteps + ':' + j;
+  }
 
-    const radialStep = maxRadius / radialSteps;
-    const z0 = zCenter - thickness / 2;
-    const z1 = zCenter + thickness / 2;
-    const mask = new Array(angularSteps);
-    let cellCount = 0;
-    for (let i = 0; i < angularSteps; i += 1) {
-      mask[i] = new Uint8Array(radialSteps);
-      const theta = (i + 0.5) * TWO_PI / angularSteps;
-      for (let j = 0; j < radialSteps; j += 1) {
-        const rho = (j + 0.5) * radialStep;
-        if (include(rho, theta, i, j)) {
-          mask[i][j] = 1;
-          cellCount += 1;
-        }
-      }
-    }
-    if (cellCount === 0) throw new Error('polar solid inclusion mask is empty');
+  function polarPoint(i, j, maxRadius, angularSteps, radialSteps) {
+    const theta = ((i % angularSteps) + angularSteps) % angularSteps * TWO_PI / angularSteps;
+    const rho = j * maxRadius / radialSteps;
+    return { x: rho * Math.cos(theta), y: rho * Math.sin(theta) };
+  }
 
-    // Keep only the largest four-connected component. Deep Geneva locking
-    // scallops can trim mathematically detached micron-scale horn slivers;
-    // those slivers are not printable as part of the wheel and must not be
-    // exported as loose islands inside the STL.
+  function maskComponentIds(mask, angularSteps, radialSteps) {
     const component = new Array(angularSteps);
     for (let i = 0; i < angularSteps; i += 1) component[i] = new Int32Array(radialSteps).fill(-1);
     const sizes = [];
@@ -189,21 +170,81 @@
         sizes.push(size);
       }
     }
+    return { component, sizes };
+  }
+
+  function keepLargestComponent(mask, angularSteps, radialSteps) {
+    const labeled = maskComponentIds(mask, angularSteps, radialSteps);
+    if (!labeled.sizes.length) throw new Error('polar solid inclusion mask is empty');
     let largest = 0;
-    for (let i = 1; i < sizes.length; i += 1) if (sizes[i] > sizes[largest]) largest = i;
-    cellCount = 0;
+    for (let i = 1; i < labeled.sizes.length; i += 1) if (labeled.sizes[i] > labeled.sizes[largest]) largest = i;
+    let kept = 0;
     for (let i = 0; i < angularSteps; i += 1) {
       for (let j = 0; j < radialSteps; j += 1) {
-        if (mask[i][j] && component[i][j] !== largest) mask[i][j] = 0;
-        if (mask[i][j]) cellCount += 1;
+        if (mask[i][j] && labeled.component[i][j] !== largest) mask[i][j] = 0;
+        if (mask[i][j]) kept += 1;
       }
     }
+    return kept;
+  }
 
-    const builder = new meshTools.MeshBuilder();
-    function vertex(angleIndex, radiusIndex, z) {
-      const theta = (angleIndex % angularSteps) * TWO_PI / angularSteps;
-      const rho = radiusIndex * radialStep;
-      return builder.addVertex(rho * Math.cos(theta), rho * Math.sin(theta), z);
+  function morphologicalOpen(mask, angularSteps, radialSteps, radiusCells) {
+    if (!(radiusCells > 0)) return;
+    const offsets = [];
+    for (let di = -radiusCells; di <= radiusCells; di += 1) {
+      for (let dj = -radiusCells; dj <= radiusCells; dj += 1) {
+        if (di * di + dj * dj <= radiusCells * radiusCells) offsets.push([di, dj]);
+      }
+    }
+    const eroded = new Array(angularSteps);
+    for (let i = 0; i < angularSteps; i += 1) {
+      eroded[i] = new Uint8Array(radialSteps);
+      for (let j = 0; j < radialSteps; j += 1) {
+        if (!mask[i][j]) continue;
+        let solid = true;
+        for (const off of offsets) {
+          const ni = (i + off[0] + angularSteps) % angularSteps;
+          const nj = j + off[1];
+          if (nj < 0 || nj >= radialSteps || !mask[ni][nj]) {
+            solid = false;
+            break;
+          }
+        }
+        if (solid) eroded[i][j] = 1;
+      }
+    }
+    const opened = new Array(angularSteps);
+    for (let i = 0; i < angularSteps; i += 1) {
+      opened[i] = new Uint8Array(radialSteps);
+      for (let j = 0; j < radialSteps; j += 1) {
+        for (const off of offsets) {
+          const ni = (i + off[0] + angularSteps) % angularSteps;
+          const nj = j + off[1];
+          if (nj >= 0 && nj < radialSteps && eroded[ni][nj]) {
+            opened[i][j] = 1;
+            break;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < angularSteps; i += 1) {
+      for (let j = 0; j < radialSteps; j += 1) mask[i][j] = opened[i][j];
+    }
+  }
+
+  function maskBoundaryLoops(mask, angularSteps, radialSteps, maxRadius) {
+    const edges = [];
+    const adjacency = new Map();
+    function addEdge(ai, aj, bi, bj) {
+      const a = keyOf(ai, aj, angularSteps);
+      const b = keyOf(bi, bj, angularSteps);
+      if (a === b) return;
+      const index = edges.length;
+      edges.push({ a, b });
+      if (!adjacency.has(a)) adjacency.set(a, []);
+      if (!adjacency.has(b)) adjacency.set(b, []);
+      adjacency.get(a).push(index);
+      adjacency.get(b).push(index);
     }
 
     for (let i = 0; i < angularSteps; i += 1) {
@@ -211,42 +252,276 @@
       const im = (i + angularSteps - 1) % angularSteps;
       for (let j = 0; j < radialSteps; j += 1) {
         if (!mask[i][j]) continue;
-        const v0 = vertex(i, j, z0);
-        const v1 = vertex(ip, j, z0);
-        const v2 = vertex(ip, j + 1, z0);
-        const v3 = vertex(i, j + 1, z0);
-        const v4 = vertex(i, j, z1);
-        const v5 = vertex(ip, j, z1);
-        const v6 = vertex(ip, j + 1, z1);
-        const v7 = vertex(i, j + 1, z1);
+        if (j === 0 || !mask[i][j - 1]) addEdge(i, j, i + 1, j);
+        if (j === radialSteps - 1 || !mask[i][j + 1]) addEdge(i, j + 1, i + 1, j + 1);
+        if (!mask[im][j]) addEdge(i, j, i, j + 1);
+        if (!mask[ip][j]) addEdge(i + 1, j, i + 1, j + 1);
+      }
+    }
 
-        builder.addTriangle(v4, v5, v6);
-        builder.addTriangle(v4, v6, v7);
-        builder.addTriangle(v0, v3, v2);
-        builder.addTriangle(v0, v2, v1);
+    for (const entry of adjacency.entries()) {
+      if (entry[1].length !== 2) throw new Error('polar raster boundary has a pinch point at grid key ' + entry[0]);
+    }
 
-        if (j === 0 || !mask[i][j - 1]) {
-          builder.addTriangle(v0, v1, v5);
-          builder.addTriangle(v0, v5, v4);
+    const used = new Uint8Array(edges.length);
+    const loops = [];
+    for (let first = 0; first < edges.length; first += 1) {
+      if (used[first]) continue;
+      const start = edges[first].a;
+      let current = edges[first].b;
+      used[first] = 1;
+      const keys = [start, current];
+      while (current !== start) {
+        const candidates = (adjacency.get(current) || []).filter((index) => !used[index]);
+        if (!candidates.length) throw new Error('polar raster boundary loop did not close');
+        const edgeIndex = candidates[0];
+        used[edgeIndex] = 1;
+        const edge = edges[edgeIndex];
+        current = edge.a === current ? edge.b : edge.a;
+        keys.push(current);
+      }
+      keys.pop();
+      if (keys.length >= 3) {
+        const points = keys.map((key) => {
+          const parts = key.split(':');
+          return polarPoint(Number(parts[0]), Number(parts[1]), maxRadius, angularSteps, radialSteps);
+        });
+        if (Math.abs(planar.signedArea(points)) > 1e-9) loops.push(points);
+      }
+    }
+    if (!loops.length) throw new Error('polar raster surface has no boundary loops');
+    return loops;
+  }
+
+  function maskSurfaceRegions(mask, angularSteps, radialSteps, maxRadius) {
+    const labeled = maskComponentIds(mask, angularSteps, radialSteps);
+    const regions = [];
+    for (let id = 0; id < labeled.sizes.length; id += 1) {
+      const submask = new Array(angularSteps);
+      for (let i = 0; i < angularSteps; i += 1) {
+        submask[i] = new Uint8Array(radialSteps);
+        for (let j = 0; j < radialSteps; j += 1) if (labeled.component[i][j] === id) submask[i][j] = 1;
+      }
+      const loops = maskBoundaryLoops(submask, angularSteps, radialSteps, maxRadius)
+        .sort((a, b) => Math.abs(planar.signedArea(b)) - Math.abs(planar.signedArea(a)));
+      regions.push({
+        outer: planar.normalizeLoop(loops[0], true),
+        holes: loops.slice(1).map((loop) => planar.normalizeLoop(loop, false)),
+        cellCount: labeled.sizes[id]
+      });
+    }
+    return regions;
+  }
+
+  function addCoordinateTriangle(builder, a, b, c, desiredNormal) {
+    const normal = meshTools.cross(meshTools.sub(b, a), meshTools.sub(c, a));
+    if (meshTools.dot(normal, desiredNormal) < 0) {
+      const t = b;
+      b = c;
+      c = t;
+    }
+    builder.addTriangle(
+      builder.addVertex(a[0], a[1], a[2]),
+      builder.addVertex(b[0], b[1], b[2]),
+      builder.addVertex(c[0], c[1], c[2])
+    );
+  }
+
+  function addCoordinateQuad(builder, a, b, c, d, desiredNormal) {
+    addCoordinateTriangle(builder, a, b, c, desiredNormal);
+    addCoordinateTriangle(builder, a, c, d, desiredNormal);
+  }
+
+  function addMaskHorizontalSurface(builder, mask, angularSteps, radialSteps, maxRadius, z, upward) {
+    const regions = maskSurfaceRegions(mask, angularSteps, radialSteps, maxRadius);
+    const desired = [0, 0, upward ? 1 : -1];
+    for (const region of regions) {
+      const face = planar.triangulateFaceWithHoles(region.outer, region.holes);
+      for (const tri of face.triangles) {
+        const pts = tri.map((index) => face.points[index]);
+        addCoordinateTriangle(builder, [pts[0].x, pts[0].y, z], [pts[1].x, pts[1].y, z], [pts[2].x, pts[2].y, z], desired);
+      }
+    }
+  }
+
+  function addPolarVerticalQuad(builder, maxRadius, angularSteps, radialSteps, ai, aj, bi, bj, z0, z1, desired) {
+    const pa = polarPoint(ai, aj, maxRadius, angularSteps, radialSteps);
+    const pb = polarPoint(bi, bj, maxRadius, angularSteps, radialSteps);
+    addCoordinateQuad(
+      builder,
+      [pa.x, pa.y, z0],
+      [pb.x, pb.y, z0],
+      [pb.x, pb.y, z1],
+      [pa.x, pa.y, z1],
+      desired
+    );
+  }
+
+
+  function addMaskSideWalls(builder, mask, angularSteps, radialSteps, maxRadius, z0, z1) {
+    const regions = maskSurfaceRegions(mask, angularSteps, radialSteps, maxRadius);
+    for (const region of regions) {
+      addSideWall(builder, region.outer, z0, z1);
+      for (const hole of region.holes) addSideWall(builder, hole, z0, z1);
+    }
+  }
+
+  function emptyPolarMask(angularSteps, radialSteps) {
+    const mask = new Array(angularSteps);
+    for (let i = 0; i < angularSteps; i += 1) mask[i] = new Uint8Array(radialSteps);
+    return mask;
+  }
+
+  function copyPolarMask(mask, angularSteps, radialSteps) {
+    const out = emptyPolarMask(angularSteps, radialSteps);
+    for (let i = 0; i < angularSteps; i += 1) {
+      for (let j = 0; j < radialSteps; j += 1) out[i][j] = mask[i][j] ? 1 : 0;
+    }
+    return out;
+  }
+
+  function buildPolarZSolid(options) {
+    const angularSteps = Math.trunc(options.angularSteps);
+    const radialSteps = Math.trunc(options.radialSteps);
+    const maxRadius = options.maxRadius;
+    const zLevels = options.zLevels;
+    const include = options.include;
+    if (!Number.isInteger(angularSteps) || angularSteps < 8) throw new Error('angularSteps must be >= 8');
+    if (!Number.isInteger(radialSteps) || radialSteps < 2) throw new Error('radialSteps must be >= 2');
+    if (!(maxRadius > 0) || !Array.isArray(zLevels) || zLevels.length < 2) throw new Error('invalid polar z solid dimensions');
+    for (let i = 1; i < zLevels.length; i += 1) if (!(zLevels[i] > zLevels[i - 1])) throw new Error('zLevels must strictly increase');
+
+    const layerCount = zLevels.length - 1;
+    const masks = [];
+    let cellCount = 0;
+    for (let layer = 0; layer < layerCount; layer += 1) {
+      const mask = emptyPolarMask(angularSteps, radialSteps);
+      for (let i = 0; i < angularSteps; i += 1) {
+        const theta = (i + 0.5) * TWO_PI / angularSteps;
+        for (let j = 0; j < radialSteps; j += 1) {
+          const rho = (j + 0.5) * maxRadius / radialSteps;
+          if (include(rho, theta, layer)) mask[i][j] = 1;
         }
-        if (j === radialSteps - 1 || !mask[i][j + 1]) {
-          builder.addTriangle(v2, v3, v7);
-          builder.addTriangle(v2, v7, v6);
-        }
-        if (!mask[ip][j]) {
-          builder.addTriangle(v1, v2, v6);
-          builder.addTriangle(v1, v6, v5);
-        }
-        if (!mask[im][j]) {
-          builder.addTriangle(v3, v0, v4);
-          builder.addTriangle(v3, v4, v7);
+      }
+      if (options.openingRadiusCells && (!options.openingLayers || options.openingLayers.includes(layer))) {
+        morphologicalOpen(mask, angularSteps, radialSteps, options.openingRadiusCells);
+      }
+      cellCount += keepLargestComponent(mask, angularSteps, radialSteps);
+      masks.push(mask);
+    }
+
+    const builder = new meshTools.MeshBuilder();
+    const planarCaps = options.planarCaps !== false;
+    const horizontal = new Map();
+    function horizontalMask(layerBoundary, upward) {
+      const key = layerBoundary + ':' + (upward ? 'up' : 'down');
+      if (!horizontal.has(key)) horizontal.set(key, emptyPolarMask(angularSteps, radialSteps));
+      return horizontal.get(key);
+    }
+    function point(i, j, z) {
+      const p = polarPoint(i, j, maxRadius, angularSteps, radialSteps);
+      return [p.x, p.y, z];
+    }
+    function horizontalQuad(i, j, z, upward) {
+      addCoordinateQuad(
+        builder,
+        point(i, j, z),
+        point(i + 1, j, z),
+        point(i + 1, j + 1, z),
+        point(i, j + 1, z),
+        [0, 0, upward ? 1 : -1]
+      );
+    }
+    function verticalQuad(ai, aj, bi, bj, z0, z1, desired) {
+      addCoordinateQuad(
+        builder,
+        point(ai, aj, z0),
+        point(bi, bj, z0),
+        point(bi, bj, z1),
+        point(ai, aj, z1),
+        desired
+      );
+    }
+
+    for (let layer = 0; layer < layerCount; layer += 1) {
+      const z0 = zLevels[layer];
+      const z1 = zLevels[layer + 1];
+      const mask = masks[layer];
+      const below = layer > 0 ? masks[layer - 1] : null;
+      const above = layer + 1 < layerCount ? masks[layer + 1] : null;
+      for (let i = 0; i < angularSteps; i += 1) {
+        const ip = (i + 1) % angularSteps;
+        const im = (i + angularSteps - 1) % angularSteps;
+        const thetaI = i * TWO_PI / angularSteps;
+        const thetaIP = (i + 1) * TWO_PI / angularSteps;
+        const thetaMid = (thetaI + thetaIP) / 2;
+        for (let j = 0; j < radialSteps; j += 1) {
+          if (!mask[i][j]) continue;
+          if (!below || !below[i][j]) {
+            if (planarCaps) horizontalMask(layer, false)[i][j] = 1;
+            else horizontalQuad(i, j, z0, false);
+          }
+          if (!above || !above[i][j]) {
+            if (planarCaps) horizontalMask(layer + 1, true)[i][j] = 1;
+            else horizontalQuad(i, j, z1, true);
+          }
+
+          if (!planarCaps) {
+            if (j === 0 || !mask[i][j - 1]) {
+              verticalQuad(i, j, i + 1, j, z0, z1, [-Math.cos(thetaMid), -Math.sin(thetaMid), 0]);
+            }
+            if (j === radialSteps - 1 || !mask[i][j + 1]) {
+              verticalQuad(i, j + 1, i + 1, j + 1, z0, z1, [Math.cos(thetaMid), Math.sin(thetaMid), 0]);
+            }
+            if (!mask[ip][j]) {
+              verticalQuad(i + 1, j, i + 1, j + 1, z0, z1, [-Math.sin(thetaIP), Math.cos(thetaIP), 0]);
+            }
+            if (!mask[im][j]) {
+              verticalQuad(i, j, i, j + 1, z0, z1, [Math.sin(thetaI), -Math.cos(thetaI), 0]);
+            }
+          }
         }
       }
     }
 
-    const mesh = builder.finish(options.kind || 'polar-solid');
+    if (planarCaps) {
+      for (let layer = 0; layer < layerCount; layer += 1) {
+        addMaskSideWalls(builder, masks[layer], angularSteps, radialSteps, maxRadius, zLevels[layer], zLevels[layer + 1]);
+      }
+      for (const entry of horizontal.entries()) {
+        const parts = entry[0].split(':');
+        const boundary = Number(parts[0]);
+        const upward = parts[1] === 'up';
+        const mask = entry[1];
+        let count = 0;
+        for (let i = 0; i < angularSteps; i += 1) for (let j = 0; j < radialSteps; j += 1) count += mask[i][j];
+        if (count) addMaskHorizontalSurface(builder, mask, angularSteps, radialSteps, maxRadius, zLevels[boundary], upward);
+      }
+    }
+
+    const mesh = builder.finish(options.kind || 'polar-z-solid');
     mesh.cellCount = cellCount;
+    if (planarCaps && !options.cellwiseFallback) {
+      const validation = meshTools.validateMesh(mesh);
+      if (!validation.pass) {
+        const fallback = Object.assign({}, options, { planarCaps: false, cellwiseFallback: true });
+        return buildPolarZSolid(fallback);
+      }
+    }
     return mesh;
+  }
+
+  function buildPolarSolid(options) {
+    const zCenter = options.zCenter || 0;
+    const thickness = options.thickness;
+    return buildPolarZSolid({
+      kind: options.kind || 'polar-solid',
+      angularSteps: options.angularSteps,
+      radialSteps: options.radialSteps,
+      maxRadius: options.maxRadius,
+      zLevels: [zCenter - thickness / 2, zCenter + thickness / 2],
+      include: (rho, theta, layer) => layer === 0 && options.include(rho, theta)
+    });
   }
 
   function buildAnnularCylinder(options) {
@@ -343,15 +618,30 @@
     return false;
   }
 
+  function insidePinBore(g, x, y, dilation) {
+    const radius = g.pinBoreRadius + (dilation || 0);
+    const dx = x - g.driveRadius;
+    const dy = y;
+    return dx * dx + dy * dy <= radius * radius;
+  }
+
+  function openingRadiusCells(maxRadius, angularSteps, radialSteps, radiusMm) {
+    const radialStep = maxRadius / radialSteps;
+    const outerArc = maxRadius * TWO_PI / angularSteps;
+    return Math.max(1, Math.ceil(radiusMm / Math.max(radialStep, outerArc) - 1e-9));
+  }
+
   function buildDrivenWheelMesh(input) {
     const g = deriveGeometry(input);
     const margin = polarRasterMargin(g.outerRadius, g.cfg.angularResolution, g.cfg.radialResolution);
-    return buildPolarSolid({
+    const openingCells = openingRadiusCells(g.outerRadius, g.cfg.angularResolution, g.cfg.radialResolution, 1.5);
+    return buildPolarZSolid({
       kind: 'geneva-driven-wheel-' + g.n,
       angularSteps: g.cfg.angularResolution,
       radialSteps: g.cfg.radialResolution,
       maxRadius: g.outerRadius,
-      thickness: g.cfg.wheelThickness,
+      zLevels: [0, g.cfg.wheelThickness],
+      openingRadiusCells: openingCells,
       include: function (rho, theta) {
         if (rho < g.boreRadius + margin || rho > g.outerRadius - margin) return false;
         if (insideSlot(g, rho, theta, margin)) return false;
@@ -364,149 +654,283 @@
   function assemblyLayout(input) {
     const g = deriveGeometry(input);
     const cfg = g.cfg;
-    const bearingRingTop = cfg.baseThickness + 8;
-    const shaftZ = cfg.baseThickness;
-    const drivePlateBottom = shaftZ + 11;
+    const baseTop = cfg.baseThickness;
+    const drivePlateBottom = 11;
     const drivePlateTop = drivePlateBottom + cfg.drivePlateThickness;
+    const collarBottom = drivePlateTop;
+    const collarFlangeThickness = 2;
+    const collarFlangeTop = collarBottom + collarFlangeThickness;
     const axialClearance = 0.4;
-    const drivenBottom = drivePlateTop + axialClearance;
+    const drivenBottom = collarFlangeTop + axialClearance;
     const drivenTop = drivenBottom + cfg.wheelThickness;
+    const collarTop = drivenTop;
+    const collarThickness = collarTop - collarBottom;
+    const pinFlangeThickness = 1.8;
+    const pinFlangeBottom = drivePlateBottom - pinFlangeThickness;
+    const pinShaftTop = drivenTop;
+    const pinTotalHeight = pinShaftTop - pinFlangeBottom;
+    const bossPostTop = drivenTop + 2;
     return Object.freeze({
-      bearingRingBottom: cfg.baseThickness,
-      bearingRingTop,
-      bearingRingInnerRadius: 4.4,
-      bearingRingOuterRadius: 7,
-      crankJournalRadius: 4,
-      crankSquareSide: 5.2,
-      crankSquareHoleSide: 6.0,
-      shaftZ,
-      driveZ: drivePlateBottom,
+      baseTop,
+      driveShoulderTop: drivePlateBottom,
+      drivenShoulderTop: drivenBottom,
       drivePlateBottom,
       drivePlateTop,
-      drivenZ: drivenBottom,
+      collarBottom,
+      collarFlangeThickness,
+      collarFlangeTop,
+      collarTop,
+      collarThickness,
       drivenBottom,
       drivenTop,
-      axlePostRadius: cfg.axleDiameter / 2,
+      pinFlangeThickness,
+      pinFlangeBottom,
+      pinShaftBottom: drivePlateBottom,
+      pinShaftTop,
+      pinTotalHeight,
+      pinFlangeRadius: 4,
+      bossLowerRadius: g.bossRadius,
+      bossPostRadius: cfg.axleDiameter / 2,
+      bossPostTop,
+      bossPostProtrusion: bossPostTop - drivenTop,
       axleBoreRadius: g.boreRadius,
       axleRadialClearance: g.boreRadius - cfg.axleDiameter / 2,
-      drivenSpacerRadius: 6,
-      drivenPostTop: drivenTop + 2,
-      crankKnobTop: shaftZ + 34,
-      axialClearance
+      pinBoreRadius: g.pinBoreRadius,
+      pinBoreRadialClearance: g.pinBoreRadius - g.pinRadius,
+      axialClearance,
+      baseToPinFlangeClearance: pinFlangeBottom - baseTop,
+      spindleEngagementLength: drivenTop - drivePlateBottom,
+      retentionMode: 'vertical-axis gravity retention on long stepped spindles'
     });
   }
 
-  function buildDriveWheelMesh(input) {
+  function buildDriveDiscMesh(input) {
     const g = deriveGeometry(input);
-    const cfg = g.cfg;
-    const plateZ = cfg.drivePlateThickness / 2;
-    const featureBottom = cfg.drivePlateThickness - 0.4;
-    const featureHeight = cfg.wheelThickness + 1.6;
-    const featureZ = featureBottom + featureHeight / 2;
-
-    const plate = buildAnnularCylinder({
-      kind: 'drive-plate',
-      outerRadius: g.driveDiscRadius,
-      innerRadius: 3.0,
-      height: cfg.drivePlateThickness,
-      segments: 128,
-      zCenter: plateZ
-    });
-    const pin = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'drive-pin',
-      outerRadius: g.pinRadius,
-      innerRadius: 0,
-      height: featureHeight,
-      segments: 72,
-      zCenter: 0
-    }), g.driveRadius, 0, featureZ);
-
-    const margin = polarRasterMargin(g.lockOuterRadius, Math.min(cfg.angularResolution, 720), 36);
-    const crescent = meshTools.transformMesh(buildPolarSolid({
-      kind: 'locking-crescent',
-      angularSteps: Math.min(cfg.angularResolution, 720),
-      radialSteps: 36,
-      maxRadius: g.lockOuterRadius,
-      thickness: featureHeight,
+    const margin = polarRasterMargin(g.driveDiscRadius, Math.min(g.cfg.angularResolution, 720), g.cfg.radialResolution);
+    return buildPolarZSolid({
+      kind: 'geneva-drive-crank-disc-' + g.n,
+      angularSteps: Math.min(g.cfg.angularResolution, 720),
+      radialSteps: g.cfg.radialResolution,
+      maxRadius: g.driveDiscRadius,
+      zLevels: [0, g.cfg.drivePlateThickness],
       include: function (rho, theta) {
-        if (rho < g.lockInnerRadius + margin || rho > g.lockOuterRadius - margin) return false;
+        if (rho < g.boreRadius + margin || rho > g.driveDiscRadius - margin) return false;
+        const x = rho * Math.cos(theta);
+        const y = rho * Math.sin(theta);
+        if (insidePinBore(g, x, y, margin)) return false;
+        return true;
+      }
+    });
+  }
+
+  function buildLockingCollarMesh(input) {
+    const g = deriveGeometry(input);
+    const layout = assemblyLayout(g);
+    const steps = Math.min(g.cfg.angularResolution, 720);
+    const margin = polarRasterMargin(g.driveDiscRadius, steps, g.cfg.radialResolution);
+    const openingCells = openingRadiusCells(g.driveDiscRadius, steps, g.cfg.radialResolution, 0.9);
+    return buildPolarZSolid({
+      kind: 'geneva-locking-collar-' + g.n,
+      angularSteps: steps,
+      radialSteps: g.cfg.radialResolution,
+      maxRadius: g.driveDiscRadius,
+      zLevels: [0, layout.collarFlangeThickness, layout.collarThickness],
+      openingRadiusCells: openingCells,
+      openingLayers: [1],
+      include: function (rho, theta, layer) {
+        const x = rho * Math.cos(theta);
+        const y = rho * Math.sin(theta);
+        if (rho < g.boreRadius + margin) return false;
+        if (layer === 0) {
+          if (rho > g.driveDiscRadius - margin) return false;
+          if (insidePinBore(g, x, y, margin)) return false;
+          return true;
+        }
+        if (rho > g.lockOuterRadius - margin) return false;
         return !insideHornSweep(g, rho, theta, margin);
       }
-    }), 0, 0, featureZ);
-
-    return meshTools.combineMeshes([plate, pin, crescent], 'geneva-drive-wheel-' + g.n);
+    });
   }
 
-  function buildCrankShaftMesh(input) {
-    deriveGeometry(input);
-    const journal = buildAnnularCylinder({
-      kind: 'crank-lower-journal',
-      outerRadius: 4,
-      innerRadius: 0,
-      height: 8,
-      segments: 72,
-      zCenter: 4
-    });
-    const flange = buildAnnularCylinder({
-      kind: 'crank-support-flange',
-      outerRadius: 6,
-      innerRadius: 0,
-      height: 3,
-      segments: 72,
-      zCenter: 9.5
-    });
-    const square = meshTools.transformMesh(buildBox(5.2, 5.2, 12, 'crank-square-torque-section'), 0, 0, 17);
-    const knob = buildAnnularCylinder({
-      kind: 'coaxial-thumb-crank-knob',
-      outerRadius: 7,
-      innerRadius: 0,
-      height: 11,
-      segments: 96,
-      zCenter: 28.5
-    });
-    return meshTools.combineMeshes([journal, flange, square, knob], 'geneva-crank-shaft');
+  function circleLoop(cx, cy, radius, segments, clockwise) {
+    const pts = [];
+    for (let i = 0; i < segments; i += 1) {
+      const a = TWO_PI * i / segments;
+      const x = cx + radius * Math.cos(a);
+      const y = cy + radius * Math.sin(a);
+      pts.push({ x, y });
+    }
+    return clockwise ? pts.reverse() : pts;
+  }
+
+  function addPlanarCap(builder, outer, holes, z, upward) {
+    const face = planar.triangulateFaceWithHoles(outer, holes || []);
+    const desired = [0, 0, upward ? 1 : -1];
+    for (const tri of face.triangles) {
+      const pts = tri.map((index) => face.points[index]);
+      addCoordinateTriangle(builder, [pts[0].x, pts[0].y, z], [pts[1].x, pts[1].y, z], [pts[2].x, pts[2].y, z], desired);
+    }
+  }
+
+  function addSideWall(builder, loop, z0, z1) {
+    for (let i = 0; i < loop.length; i += 1) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const desired = [dy, -dx, 0];
+      addCoordinateQuad(builder, [a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1], desired);
+    }
+  }
+
+  function addDiskCap(builder, cx, cy, radius, z, segments, upward) {
+    const desired = [0, 0, upward ? 1 : -1];
+    for (let i = 0; i < segments; i += 1) {
+      const a0 = TWO_PI * i / segments;
+      const a1 = TWO_PI * (i + 1) / segments;
+      addCoordinateTriangle(
+        builder,
+        [cx, cy, z],
+        [cx + radius * Math.cos(a0), cy + radius * Math.sin(a0), z],
+        [cx + radius * Math.cos(a1), cy + radius * Math.sin(a1), z],
+        desired
+      );
+    }
+  }
+
+  function addAnnularCap(builder, cx, cy, outerRadius, innerRadius, z, segments, upward) {
+    const desired = [0, 0, upward ? 1 : -1];
+    for (let i = 0; i < segments; i += 1) {
+      const a0 = TWO_PI * i / segments;
+      const a1 = TWO_PI * (i + 1) / segments;
+      const o0 = [cx + outerRadius * Math.cos(a0), cy + outerRadius * Math.sin(a0), z];
+      const o1 = [cx + outerRadius * Math.cos(a1), cy + outerRadius * Math.sin(a1), z];
+      const in1 = [cx + innerRadius * Math.cos(a1), cy + innerRadius * Math.sin(a1), z];
+      const in0 = [cx + innerRadius * Math.cos(a0), cy + innerRadius * Math.sin(a0), z];
+      addCoordinateQuad(builder, o0, o1, in1, in0, desired);
+    }
+  }
+
+  function buildDrivePinMesh(input) {
+    const g = deriveGeometry(input);
+    const layout = assemblyLayout(g);
+    const segments = 96;
+    const builder = new meshTools.MeshBuilder();
+    const flangeRadius = layout.pinFlangeRadius;
+    const shaftRadius = g.pinRadius;
+    const zFlange = layout.pinFlangeThickness;
+    const zTop = layout.pinTotalHeight;
+    addDiskCap(builder, 0, 0, flangeRadius, 0, segments, false);
+    addSideWall(builder, circleLoop(0, 0, flangeRadius, segments, false), 0, zFlange);
+    addAnnularCap(builder, 0, 0, flangeRadius, shaftRadius, zFlange, segments, true);
+    addSideWall(builder, circleLoop(0, 0, shaftRadius, segments, false), zFlange, zTop);
+    addDiskCap(builder, 0, 0, shaftRadius, zTop, segments, true);
+    return builder.finish('geneva-drop-in-drive-pin-' + g.n);
   }
 
   function buildBaseMesh(input) {
     const g = deriveGeometry(input);
     const cfg = g.cfg;
     const layout = assemblyLayout(g);
-    const plate = meshTools.transformMesh(buildBox(g.baseWidth, g.baseDepth, cfg.baseThickness, 'dual-axle-base-plate'), 0, 0, cfg.baseThickness / 2);
+    const segments = 96;
+    const builder = new meshTools.MeshBuilder();
+    const x = g.baseWidth / 2;
+    const y = g.baseDepth / 2;
+    const outer = [
+      { x: -x, y: -y },
+      { x, y: -y },
+      { x, y },
+      { x: -x, y }
+    ];
+    const centers = [-g.centerDistance / 2, g.centerDistance / 2];
+    const holes = centers.map((cx) => circleLoop(cx, 0, layout.bossLowerRadius, segments, true));
+    addPlanarCap(builder, outer, [], 0, false);
+    addSideWall(builder, outer, 0, cfg.baseThickness);
+    addPlanarCap(builder, outer, holes, cfg.baseThickness, true);
 
-    const drivenSpacer = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'driven-wheel-support-spacer',
-      outerRadius: layout.drivenSpacerRadius,
-      innerRadius: 0,
-      height: layout.drivenBottom,
-      segments: 72,
-      zCenter: 0
-    }), -g.centerDistance / 2, 0, layout.drivenBottom / 2);
-    const drivenPost = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'driven-wheel-axle-post',
-      outerRadius: layout.axlePostRadius,
-      innerRadius: 0,
-      height: layout.drivenPostTop,
-      segments: 72,
-      zCenter: 0
-    }), -g.centerDistance / 2, 0, layout.drivenPostTop / 2);
+    centers.forEach((cx, index) => {
+      const shoulderTop = index === 0 ? layout.drivenShoulderTop : layout.driveShoulderTop;
+      const postTop = layout.bossPostTop;
+      const lower = circleLoop(cx, 0, layout.bossLowerRadius, segments, false);
+      const upper = circleLoop(cx, 0, layout.bossPostRadius, segments, false);
+      addSideWall(builder, lower, cfg.baseThickness, shoulderTop);
+      addAnnularCap(builder, cx, 0, layout.bossLowerRadius, layout.bossPostRadius, shoulderTop, segments, true);
+      addSideWall(builder, upper, shoulderTop, postTop);
+      addDiskCap(builder, cx, 0, layout.bossPostRadius, postTop, segments, true);
+    });
+    return builder.finish('geneva-twin-stepped-shaft-base-' + g.n);
+  }
 
-    const ringHeight = layout.bearingRingTop - layout.bearingRingBottom;
-    const driveBearing = meshTools.transformMesh(buildAnnularCylinder({
-      kind: 'drive-crank-bearing-ring',
-      outerRadius: layout.bearingRingOuterRadius,
-      innerRadius: layout.bearingRingInnerRadius,
-      height: ringHeight,
-      segments: 96,
-      zCenter: 0
-    }), g.centerDistance / 2, 0, layout.bearingRingBottom + ringHeight / 2);
-    return meshTools.combineMeshes([plate, drivenSpacer, drivenPost, driveBearing], 'geneva-dual-axle-base-' + g.n);
+  function meshXYBounds(mesh) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      minX = Math.min(minX, mesh.positions[i]);
+      maxX = Math.max(maxX, mesh.positions[i]);
+      minY = Math.min(minY, mesh.positions[i + 1]);
+      maxY = Math.max(maxY, mesh.positions[i + 1]);
+    }
+    return { minX, maxX, minY, maxY, width: maxX - minX, depth: maxY - minY };
+  }
+
+  function packRects(rects, bedWidth, bedDepth, gap) {
+    const remaining = rects.slice();
+    const placed = [];
+    let shelfY = 0;
+    while (remaining.length) {
+      remaining.sort((a, b) => b.depth - a.depth || b.width - a.width || a.id.localeCompare(b.id));
+      const first = remaining.shift();
+      const shelf = { y: shelfY, height: first.depth, x: 0, items: [] };
+      if (first.depth > bedDepth + 1e-9 || first.width > bedWidth + 1e-9) throw new Error('print plate rectangle ' + first.id + ' does not fit the bed');
+      shelf.items.push({ rect: first, x: 0, y: shelfY });
+      shelf.x = first.width + gap;
+      for (let r = 0; r < remaining.length; r += 1) {
+        const candidate = remaining[r];
+        if (shelf.x + candidate.width <= bedWidth + 1e-9 && candidate.depth <= shelf.height + 1e-9) {
+          shelf.items.push({ rect: candidate, x: shelf.x, y: shelfY });
+          shelf.x += candidate.width + gap;
+          remaining.splice(r, 1);
+          r -= 1;
+        }
+      }
+      for (const item of shelf.items) placed.push(item);
+      shelfY += shelf.height + gap;
+    }
+    if (shelfY - gap > bedDepth + 1e-9) throw new Error('print plate shelf packing exceeds the bed');
+    return placed;
+  }
+
+  function printPlateLayout(input) {
+    const g = deriveGeometry(input);
+    const gap = 2;
+    const positions = {};
+    const small = packRects([
+      { id: 'base', width: g.baseWidth, depth: g.baseDepth },
+      { id: 'drivePin', width: 8, depth: 8 }
+    ], 180, 180, gap);
+    for (const item of small) {
+      positions[item.rect.id] = {
+        plate: 1,
+        x: item.x,
+        y: item.y,
+        width: item.rect.width,
+        depth: item.rect.depth
+      };
+    }
+    positions.drivenWheel = { plate: 2, x: 0, y: 0, width: 2 * g.outerRadius, depth: 2 * g.outerRadius };
+    positions.driveDisc = { plate: 3, x: 0, y: 0, width: 2 * g.driveDiscRadius, depth: 2 * g.driveDiscRadius };
+    positions.lockingCollar = { plate: 4, x: 0, y: 0, width: 2 * g.driveDiscRadius, depth: 2 * g.driveDiscRadius };
+    return Object.freeze({ bedWidth: 180, bedDepth: 180, gap, positions: Object.freeze(positions) });
   }
 
   function buildAllMeshes(input) {
     return {
       drivenWheel: buildDrivenWheelMesh(input),
-      driveWheel: buildDriveWheelMesh(input),
-      crankShaft: buildCrankShaftMesh(input),
+      driveDisc: buildDriveDiscMesh(input),
+      lockingCollar: buildLockingCollarMesh(input),
+      drivePin: buildDrivePinMesh(input),
       base: buildBaseMesh(input)
     };
   }
@@ -514,18 +938,24 @@
   return Object.freeze({
     deriveGeometry,
     buildPolarSolid,
+    buildPolarZSolid,
     buildAnnularCylinder,
     buildBox,
     insideSlot,
     insideScallop,
     insideHornSweep,
+    insidePinBore,
     buildDrivenWheelMesh,
-    buildDriveWheelMesh,
-    buildCrankShaftMesh,
+    buildDriveDiscMesh,
+    buildLockingCollarMesh,
+    buildDrivePinMesh,
     buildBaseMesh,
     buildAllMeshes,
     assemblyLayout,
+    printPlateLayout,
+    meshXYBounds,
     polarRasterMargin,
+    openingRadiusCells,
     wrapAngle
   });
 });

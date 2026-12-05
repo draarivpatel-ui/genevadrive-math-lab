@@ -207,7 +207,7 @@
       '    <g transform="translate(' + fmt(xDrive) + ' 0)">\n' +
       '      ' + circle(0, 0, g.driveDiscRadius, 'fill="none" stroke="#005500" stroke-width="0.22"') + '\n' +
       '      ' + circle(0, 0, g.boreRadius, 'fill="none" stroke="#aa2222" stroke-width="0.18"') + '\n' +
-      '      ' + circle(g.driveRadius, 0, g.pinRadius, 'fill="none" stroke="#aa2222" stroke-width="0.18"') + '\n' +
+      '      ' + circle(-g.driveRadius, 0, g.pinRadius, 'fill="none" stroke="#aa2222" stroke-width="0.18"') + '\n' +
       '    </g>\n' +
       '    <line x1="' + fmt(xDriven) + '" y1="0" x2="' + fmt(xDrive) + '" y2="0" stroke="#0055aa" stroke-width="0.18" stroke-dasharray="2 1"/>\n' +
       '  </g>\n' +

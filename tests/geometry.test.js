@@ -42,5 +42,5 @@ test('slot occupancy is radial and deterministic at the rounded end', () => {
 
 test('invalid geometry fails closed rather than relaxing print constraints', () => {
   assert.throws(() => geometry.deriveGeometry({ n: 6, centerDistance: 60, pinClearance: 0.2 }), /pinClearance/);
-  assert.throws(() => geometry.deriveGeometry({ n: 8, centerDistance: 90 }), /180x180/);
+  assert.throws(() => geometry.deriveGeometry({ n: 8, centerDistance: 91 }), /centerDistance/);
 });

@@ -8,17 +8,17 @@ part = "assembly"; // [assembly, driven, drive, base]
 
 /* [Print clearances] */
 pin_diameter = 4.0;
-pin_clearance = 0.40;       // per side; minimum recommended 0.35
-locking_clearance = 0.40;   // minimum recommended 0.35
+pin_clearance = 0.55;       // per side; minimum recommended 0.35
+locking_clearance = 0.50;   // minimum recommended 0.35
 min_wall = 2.40;
 axle_diameter = 4.0;
 axle_clearance = 0.80;      // diametral clearance, 0.40 mm per side
-slot_end_clearance = 0.50;
-outer_margin = 0.0;
+slot_end_clearance = 0.60;
+outer_margin = 1.8;
 
 /* [Heights] */
 wheel_thickness = 6;
-drive_plate_thickness = 3;
+drive_plate_thickness = 4;
 base_thickness = 5;
 
 $fn = 160;
@@ -36,7 +36,8 @@ slot_inner = qmin - pin_radius - slot_end_clearance - slot_half_width;
 slot_end_center = slot_inner + slot_half_width;
 nominal_wheel_radius = sqrt(qmax * qmax + slot_half_width * slot_half_width);
 outer_radius = nominal_wheel_radius + outer_margin;
-drive_disc_radius = drive_radius + pin_radius + min_wall + outer_margin;
+pin_bore_radius = pin_radius + 0.40;
+drive_disc_radius = drive_radius + pin_bore_radius + min_wall;
 lock_outer_radius = drive_radius - pin_radius - locking_clearance;
 lock_inner_radius = max(bore_radius + min_wall, lock_outer_radius - 5.2);
 scallop_radius = lock_outer_radius + locking_clearance;
@@ -44,8 +45,8 @@ scallop_center_radius = center_distance;
 scallop_depth = outer_radius - (scallop_center_radius - scallop_radius);
 moon_notch_radius = outer_radius + locking_clearance;
 alpha0 = 90 - 180 / n;
-base_width = center_distance + outer_radius + drive_disc_radius + 14;
-base_depth = 2 * max(outer_radius, drive_disc_radius) + 14;
+base_width = center_distance + 40;
+base_depth = 50;
 locking_root_radius = scallop_center_radius - scallop_radius;
 locking_root_wall = locking_root_radius - bore_radius;
 structural_wall = min(slot_inner - bore_radius, locking_root_wall);

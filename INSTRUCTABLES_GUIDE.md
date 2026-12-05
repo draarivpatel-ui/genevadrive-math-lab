@@ -173,7 +173,7 @@ The drive radius is derived, not independently entered. This prevents a user fro
 
 If a builder chooses to fabricate the design, a cautious first-article plan would be:
 
-1. print one driven wheel and one drive wheel at modest speed;
+1. print the driven wheel, drive disc, locking collar, drive pin, and base at modest speed;
 2. use a documented calibration process appropriate to the printer and material;
 3. measure the pin and slot before assembly;
 4. remove only loose burrs, preserving as much clearance as possible;
@@ -185,7 +185,17 @@ None of those actions have been performed for this draft. They are presented sol
 
 ## Step 8 — Assembly concept for a future build
 
-The intended tabletop layout uses a fixed axle post for the driven wheel and a fixed bearing ring for the separate coaxial crank shaft. The drive plate is vertically below the driven wheel with a 0.4 mm axial air gap. Its pin and locking crescent rise into the driven-wheel thickness, while the plate itself remains below that wheel. The crank shaft passes through the drive plate square torque hole and rotates in the bearing ring. The pin, locking crescent, drive plate, and crank shaft rotate together. During motion, the pin engages a radial slot. During dwell, the convex locking arc faces a concave scallop and constrains the driven wheel in the ideal design.
+The intended tabletop layout now has an explicitly defined axial stack rather than an interpenetrating CAD arrangement. The base plate is 5 mm thick. Its two stepped bosses rise as 7 mm-radius lower spindles and finish in 2 mm-radius posts that protrude to z=25.4 mm. On the drive side, the post shoulder is at z=11 mm; on the driven side it is at z=17.4 mm.
+
+Assembly order for a future first article is:
+
+1. place the base flat on the table;
+2. lower the drive disc over the drive post until it seats at z=11 mm, occupying z=11–15 mm;
+3. lower the crescent locking collar over the same post until it seats on the disc at z=15 mm, occupying z=15–23.4 mm;
+4. drop the separate flanged drive pin into the disc bore; its flange occupies z=9.2–11 mm beneath the disc and its shaft extends through the collar layer to z=23.4 mm;
+5. lower the driven wheel over the driven post until it seats at z=17.4 mm, occupying z=17.4–23.4 mm.
+
+The disc/collar and wheel/collar interfaces each keep a nominal 0.4 mm axial air gap in the rotating overlap planes. Axle and pin bores use 0.4 mm radial clearance. The pin has at least 0.35 mm radial sweep clearance in the exported binary STL, verified at 360 crank poses; the locking crescent/scallop pair meets the same 0.35 mm exported-mesh floor. Gravity retains the parts on the stepped spindles for the desktop concept; no glued or solvent-bonded rotating interface is assumed. During motion the pin engages a radial slot. During dwell the convex locking collar faces a concave scallop and constrains the driven wheel in the ideal design.
 
 Because overlapping printed plastic, surface roughness, axle perpendicularity, and clearance all affect the real mechanism, final physical instructions should be written only after a genuine build is documented.
 

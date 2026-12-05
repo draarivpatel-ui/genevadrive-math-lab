@@ -52,11 +52,17 @@
     }
 
     addVertex(x, y, z) {
-      const key = x.toFixed(9) + ',' + y.toFixed(9) + ',' + z.toFixed(9);
+      const qx = Number(x.toFixed(12));
+      const qy = Number(y.toFixed(12));
+      const qz = Number(z.toFixed(12));
+      const cx = Object.is(qx, -0) || Math.abs(qx) < 5e-13 ? 0 : qx;
+      const cy = Object.is(qy, -0) || Math.abs(qy) < 5e-13 ? 0 : qy;
+      const cz = Object.is(qz, -0) || Math.abs(qz) < 5e-13 ? 0 : qz;
+      const key = cx.toFixed(9) + ',' + cy.toFixed(9) + ',' + cz.toFixed(9);
       const existing = this.vertexMap.get(key);
       if (existing !== undefined) return existing;
       const index = this.positions.length / 3;
-      this.positions.push(x, y, z);
+      this.positions.push(cx, cy, cz);
       this.vertexMap.set(key, index);
       return index;
     }

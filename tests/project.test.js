@@ -45,6 +45,7 @@ test('GitHub Pages entrypoint uses local assets, exact social metadata, and a va
   for (const src of [
     'src/config.js',
     'src/mesh.js',
+    'src/planar.js',
     'src/kinematics.js',
     'src/geometry.js',
     'src/stl.js',
@@ -99,8 +100,8 @@ test('mobile controls keep WCAG AA text contrast and explicit keyboard focus sty
 test('OpenSCAD source encodes exact Geneva relation and print constraints', () => {
   const scad = read('scad/genevadrive_lab.scad');
   assert.match(scad, /drive_radius\s*=\s*center_distance\s*\*\s*sin\(180\s*\/\s*n\)/);
-  assert.match(scad, /pin_clearance\s*=\s*0\.40/);
-  assert.match(scad, /locking_clearance\s*=\s*0\.40/);
+  assert.match(scad, /pin_clearance\s*=\s*0\.55/);
+  assert.match(scad, /locking_clearance\s*=\s*0\.50/);
   assert.match(scad, /min_wall\s*=\s*2\.40/);
   assert.match(scad, /part\s*=\s*"assembly"/);
 });

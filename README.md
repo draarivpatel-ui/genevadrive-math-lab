@@ -24,8 +24,8 @@ The project is **CAD-render-only** at this stage. The mechanism **has not been p
 - Exact dwell ratio `(n + 2)/(2n)`.
 - Geometry derived from the same right triangle: wheel entry radius `b = C cos(π/n)`, nominal wheel radius `sqrt(b² + (slotWidth/2)²)`, locking-disc radius `Rdrive − pinRadius − lockingClearance`, and wheel locking-seat radius `lockingDiscRadius + lockingClearance` centered at distance `C` on each locked bisector.
 - Parametric driven wheel with radial rounded-end slots, concave locking scallops, center bore, minimum wall enforcement, and printable bed-size enforcement.
-- Parametric drive wheel with drive pin, raised locking crescent, crank shaft, crank arm, and hand knob geometry.
-- Tabletop base plate with a fixed driven-wheel axle post and a drive-side bearing ring, plus a separate coaxial crank shaft.
+- Parametric drive assembly split into three printable parts: a thin drive disc with pin bore, a separate crescent locking collar, and a drop-in flanged drive pin.
+- Tabletop base plate with twin stepped shaft bosses. The bosses define the axial datums: drive disc at z=11–15 mm, locking collar at z=15–23.4 mm, driven wheel at z=17.4–23.4 mm, and the pin flange seated at z=9.2–11 mm.
 - Watertight manifold binary STL export implemented with no external libraries.
 - Deterministic SVG construction templates for plotting, laser-layout planning, or further CAD cleanup.
 - Offline HTML5/canvas interactive studio; no CDN, web font, analytics, npm runtime package, or network dependency.
@@ -55,7 +55,8 @@ The drive radius is never independent after `n` and `C` are chosen: it is recomp
 ```text
 src/kinematics.js       exact Geneva motion, velocity, acceleration, jerk, dwell
 src/config.js           parametric defaults and validation bounds
-src/geometry.js         printable dimensions, raster-solid mesh construction
+src/geometry.js         printable dimensions, fused raster-solid mesh construction
+src/planar.js           dependency-free planar triangulation with holes
 src/mesh.js             indexed mesh utilities and manifold validation
 src/stl.js              binary STL encoder and byte-format inspector
 src/svg.js              deterministic SVG construction-template writer
@@ -73,7 +74,8 @@ For the default printable parameterization, the derived model checks:
 
 - pin-to-slot clearance at least **0.35 mm per side** in the exported raster STL, not merely in the nominal pre-raster profile;
 - locking-arc clearance at least **0.35 mm** in the exported raster STL;
-- structural wall at the hub and locking-scallop roots at least **2.4 mm** (the kinematic horn tips themselves taper naturally);
+- one connected watertight shell per printable part, seated at `zmin = 0` with real planar bed contact and zero unsupported area steeper than 45°;
+- minimum functional wall thickness at least **1.8 mm**;
 - positive mesh volume;
 - no boundary or non-manifold mesh edges;
 - base envelope no larger than **180 × 180 mm**;
@@ -92,7 +94,8 @@ The test suite checks:
 - numerical agreement between analytic velocity, acceleration, jerk, and finite differences;
 - velocity and acceleration extrema;
 - clearance, wall, and bed constraints;
-- watertight manifold topology and positive mesh volume;
+- watertight manifold topology, positive mesh volume, shell count, z-zero bed contact, and overhang metrics read back from committed binary STLs;
+- pin/slot and locking-collar clearance swept at 360 crank poses directly from binary-STL cross-sections;
 - binary STL length, triangle count, finite floats, and determinism;
 - deterministic SVG export;
 - offline-studio and documentation-honesty constraints.

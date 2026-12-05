@@ -307,9 +307,11 @@
     $('play').textContent = running ? 'Pause' : 'Play';
   });
   $('reset').addEventListener('click', () => { alpha = 0; });
-  $('exportDrive').addEventListener('click', () => exportMesh('driveWheel'));
+  $('exportDrive').addEventListener('click', () => exportMesh('driveDisc'));
   $('exportDriven').addEventListener('click', () => exportMesh('drivenWheel'));
   $('exportBase').addEventListener('click', () => exportMesh('base'));
+  $('exportCollar').addEventListener('click', () => exportMesh('lockingCollar'));
+  $('exportPin').addEventListener('click', () => exportMesh('drivePin'));
   $('exportDriveSvg').addEventListener('click', () => exportSvg('drive'));
   $('exportDrivenSvg').addEventListener('click', () => exportSvg('driven'));
   $('exportAssemblySvg').addEventListener('click', () => exportSvg('assembly'));
